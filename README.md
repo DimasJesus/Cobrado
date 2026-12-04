@@ -1,0 +1,284 @@
+# CobraYa: cobros CoDi para pedidos de Shopify (con pey)
+
+CobraYa deja que tus clientes de Shopify paguen con **CoDi** (Banco de México) usando la API de
+[pey](https://docs.pey.mx). El cliente compra con el método de pago manual **"Pagar con CoDi"**,
+entra a una página con su número de pedido, escribe su celular y le llega la solicitud de cobro
+a su app bancaria. Cuando paga, la página cambia sola a **"Pago recibido"** y el pedido se marca
+como pagado en Shopify automáticamente.
+
+Todo corre en AWS (región **us-east-2, Ohio**) con AWS CDK en Python: API Gateway + Lambda
+(Python 3.13) + DynamoDB + una regla programada de EventBridge.
+
+> Este repositorio y su stack (`CobraYaStack`) son **independientes** del proyecto
+> `pey-hackaton` (`PeyHackatonStack`). Sus parámetros viven en `/cobraya/...` y no comparten nada.
+
+---
+
+## 1. Cómo funciona (arquitectura breve)
+
+```
+Shopify (pedido con "Pagar con CoDi")
+   │  webhook orders/create (firmado con HMAC)
+   ▼
+POST /webhook/shopify ──► Lambda ShopifyWebhookFn ──► DynamoDB: pedido "pendiente"
+                                                         ▲
+Cliente en el celular                                    │
+GET  /pagar  (página HTML)                               │
+GET  /api/pedido/{n}         (la página pregunta c/3 s) ─┤
+POST /api/pedido/{n}/push    ──► Lambda PaginaPagoFn ──► pey POST /codi/pn  (cobro al celular)
+POST /api/pedido/{n}/qr      ──►                      ──► pey POST /codi/qr  (QR con vigencia)
+                                                         │
+pey (aviso de pago, firmado Standard Webhooks)           │
+POST /webhook/pey ──► Lambda PeyWebhookFn ──► DynamoDB: "pagado" (una sola vez por transactionId)
+                                         └──► Shopify GraphQL orderMarkAsPaid
+EventBridge cada 1 min ──► Lambda MantenimientoFn:
+   • marca "vencido" los cobros sin pagar (pey no avisa vencimientos) → el cliente puede reintentar
+   • reintenta orderMarkAsPaid de pedidos en "pagado_pendiente_shopify"
+```
+
+Estados de un pedido: `pendiente` → `cobro_enviado` → (`vencido` → reintento) → `pagado_pendiente_shopify` → `pagado`.
+Casos raros: `revisar_monto` (llegó un pago con monto distinto) y `error_shopify` (Shopify falló 60 veces seguidas;
+el cliente ya pagó, márcalo a mano en Shopify).
+
+### Archivos
+
+| Archivo | Qué hace |
+|---|---|
+| `app.py` | Crea el stack `CobraYaStack` en us-east-2 |
+| `cobraya/cobraya_stack.py` | Infraestructura (tabla, 4 Lambdas, API, regla programada, permisos) |
+| `lambda/pey_client.py` | **Todo lo de pey** (cobro push, QR, lectura de avisos). Para cambiar de proveedor, cambia este archivo |
+| `lambda/shopify_client.py` | **Todo lo de Shopify** (HMAC del webhook, token, `orderMarkAsPaid`, registro de webhook) |
+| `lambda/signature.py` | Verificación de firmas Standard Webhooks de pey (igual que en pey-hackaton) |
+| `lambda/pedidos.py` | DynamoDB: pedidos, límites de cobros, idempotencia, vencimientos |
+| `lambda/shopify_webhook.py`, `pey_webhook.py`, `pagina.py`, `mantenimiento.py` | Las 4 Lambdas |
+| `lambda/pagina.html` | La página de pago (HTML + JS sin frameworks) |
+| `scripts/registrar_webhook.py` | Registra el webhook `orders/create` en Shopify (se corre una vez) |
+| `tests/unit/` | Pruebas (AWS, pey y Shopify simulados; no se usa nada real) |
+
+### Seguridad y reglas que ya cumple
+
+- **El monto sale del pedido guardado** (el total que mandó Shopify), nunca del navegador.
+- **Máximo 5 cobros por pedido** (push + QR) y **solo un cobro activo a la vez**; además, API Gateway limita
+  la creación de cobros (2 por segundo, ráfaga de 5).
+- El QR **siempre tiene vigencia** (10 min). Con vigencia 0 un QR de pey no vence y se puede pagar varias veces.
+- **Webhooks verificados:** Shopify (HMAC-SHA256 con el client secret) y pey (Standard Webhooks, tolerancia 300 s).
+  Si la firma falla responden 401 y no hacen nada.
+- **Idempotencia:** cada `transactionId` de pey se procesa una sola vez (escritura condicional en DynamoDB).
+  Si llega un segundo pago para un pedido ya pagado, se registra como `pagos_extra` para que lo devuelvas.
+- **Datos personales:** no se guarda nombre, correo, teléfono ni datos bancarios del pagador
+  (la metadata de los avisos de pey trae CLABE y clave de rastreo: no se guarda ni se loguea).
+  La página muestra solo número de pedido, monto, estado y QR.
+- **Regla 7.3 (no engañar al pagador):** la página dice claramente "Cobra: *tu tienda*", el monto,
+  y que el cobro se procesa con pey vía CoDi (Banco de México).
+- Secretos solo en **SSM Parameter Store (SecureString)**; cada Lambda solo puede leer los que necesita.
+
+---
+
+## 2. Lo que necesitas instalar (una sola vez, en Windows)
+
+1. **Python 3.13**: https://www.python.org/downloads/ (marca *"Add python.exe to PATH"*).
+2. **Node.js LTS**: https://nodejs.org/ (lo usa el CLI de CDK).
+3. **AWS CLI v2**: https://aws.amazon.com/cli/
+4. Abre **PowerShell** y pega:
+
+```powershell
+npm install -g aws-cdk
+aws configure
+```
+
+En `aws configure` pon tu Access Key, Secret Key, región `us-east-2` y formato `json`.
+(Si ya desplegaste `pey-hackaton`, esto ya lo tienes.)
+
+---
+
+## 3. Preparar el proyecto y correr las pruebas
+
+En PowerShell, dentro de la carpeta `cobraya`:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -r requirements-dev.txt
+pytest
+```
+
+Si PowerShell no te deja activar el entorno ("running scripts is disabled"), pega esto una vez y repite:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+
+Debe terminar con algo como `68 passed`.
+
+---
+
+## 4. Parámetros que debes crear en AWS (SSM Parameter Store)
+
+CloudFormation/CDK **no puede crear parámetros SecureString con su valor**, así que los creas tú a mano.
+El stack solo los lee por nombre cuando corre cada Lambda (con caché de 5 minutos: si cambias un valor,
+se toma solo en ≤ 5 min, sin volver a desplegar).
+
+| Nombre | Valor | De dónde sale |
+|---|---|---|
+| `/cobraya/shopify-client-id` | Client ID de tu app | Dev Dashboard de Shopify → tu app → Settings |
+| `/cobraya/shopify-client-secret` | Client secret de tu app | Mismo lugar |
+| `/cobraya/shop-domain` | p. ej. `mi-tienda-dev.myshopify.com` | URL de tu tienda de desarrollo |
+| `/cobraya/pey-api-key` | API key de pey | Portal de pey → Developer |
+| `/cobraya/pey-webhook-secret` | `whsec_...` | Portal de pey, al configurar el webhook de esa API key (paso 7) |
+
+**Opción recomendada (consola, no deja el secreto en el historial de PowerShell):**
+AWS Console → región **US East (Ohio)** → *Systems Manager* → *Parameter Store* → *Create parameter* →
+nombre exacto de la tabla, *Tier: Standard*, *Type: SecureString*, *KMS key: aws/ssm (la predeterminada)*, pega el valor.
+
+**Opción con PowerShell** (cambia el texto entre comillas; para actualizar uno que ya existe agrega `--overwrite`):
+
+```powershell
+aws ssm put-parameter --region us-east-2 --type SecureString --name /cobraya/shopify-client-id --value "PEGA_AQUI"
+aws ssm put-parameter --region us-east-2 --type SecureString --name /cobraya/shopify-client-secret --value "PEGA_AQUI"
+aws ssm put-parameter --region us-east-2 --type SecureString --name /cobraya/shop-domain --value "mi-tienda-dev.myshopify.com"
+aws ssm put-parameter --region us-east-2 --type SecureString --name /cobraya/pey-api-key --value "PEGA_AQUI"
+aws ssm put-parameter --region us-east-2 --type SecureString --name /cobraya/pey-webhook-secret --value "whsec_PEGA_AQUI"
+```
+
+Puedes desplegar antes de tener el secreto del webhook de pey; mientras falte, ese webhook responderá error.
+
+---
+
+## 5. Desplegar
+
+1. Abre `cdk.json` y cambia el nombre de tu tienda (es lo que verá el cliente en "Cobra: ...") y,
+   si usaste otro nombre para el método de pago manual, ese también:
+
+```json
+"cobraya:comercio_nombre": "Mi Tienda",
+"cobraya:codi_gateway_name": "Pagar con CoDi",
+```
+
+2. En PowerShell (con el entorno activado):
+
+```powershell
+cdk bootstrap
+cdk deploy --outputs-file cdk-outputs.json
+```
+
+(`cdk bootstrap` solo se necesita la primera vez por cuenta/región; si ya lo hiciste para pey-hackaton en us-east-2, no pasa nada si lo repites.)
+Escribe `y` cuando pregunte por los permisos. Al final verás:
+
+```
+CobraYaStack.PaginaPagoUrl     = https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar
+CobraYaStack.ShopifyWebhookUrl = https://xxxx.execute-api.us-east-2.amazonaws.com/prod/webhook/shopify
+CobraYaStack.PeyWebhookUrl     = https://xxxx.execute-api.us-east-2.amazonaws.com/prod/webhook/pey
+```
+
+Quedan guardadas en `cdk-outputs.json` (no se sube a git). Para borrar todo: `cdk destroy`.
+
+---
+
+## 6. Configurar Shopify
+
+Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (https://dev.shopify.com/dashboard).
+
+1. **Tienda de desarrollo:** créala desde el Dev Dashboard → *Dev stores*. Tiene que ser de la **misma
+   organización** que la app; las tiendas creadas desde el admin de Shopify no cuentan
+   ([fuente](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant)).
+2. **App:** en el Dev Dashboard crea una app, y en su versión pide los scopes **`read_orders`** y **`write_orders`**.
+   Publica la versión e **instálala** en tu tienda de desarrollo. Copia el *Client ID* y el *Client secret*
+   a SSM (paso 4).
+3. **Método de pago manual:** en el admin de la tienda → *Configuración → Pagos → Métodos de pago manuales →
+   Crear método de pago personalizado*.
+   - Nombre (debe coincidir con `cobraya:codi_gateway_name`): **`Pagar con CoDi`**
+   - Instrucciones de pago (texto fijo; el cliente escribe su número de pedido en la página):
+
+     ```
+     Paga con CoDi desde tu celular: entra a https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar
+     y escribe tu número de pedido. Te llegará la solicitud de cobro de "Mi Tienda" a la app de tu banco.
+     Tu pedido quedará pendiente hasta que recibamos el pago.
+     ```
+     (usa tu `PaginaPagoUrl`). Los pedidos con este método se crean como *Pendientes*.
+4. **Webhook `orders/create`:** se registra con la mutación GraphQL `webhookSubscriptionCreate`
+   (topic `ORDERS_CREATE`). Así queda firmado con el client secret de tu app. Con los parámetros ya en SSM y el
+   stack desplegado, corre **una vez**:
+
+   ```powershell
+   python scripts\registrar_webhook.py https://xxxx.execute-api.us-east-2.amazonaws.com/prod/webhook/shopify
+   ```
+   (usa tu `ShopifyWebhookUrl`). Debe imprimir `Webhook registrado: gid://shopify/WebhookSubscription/...`.
+   No crees el webhook desde *Configuración → Notificaciones → Webhooks* del admin: esos se firman con otra
+   llave y CobraYa los rechazaría con 401.
+5. **Correo de confirmación (opcional, recomendado):** *Configuración → Notificaciones → Confirmación de pedido →
+   Editar código*, y pega esto donde quieras que aparezca el botón (cambia la URL por tu `PaginaPagoUrl`).
+   A nivel pedido no hay una variable con el método de pago, así que se revisan las transacciones:
+
+   ```liquid
+   {% assign pago_codi = false %}
+   {% for transaction in transactions %}
+     {% if transaction.gateway_display_name == "Pagar con CoDi" or transaction.gateway == "Pagar con CoDi" %}
+       {% assign pago_codi = true %}
+     {% endif %}
+   {% endfor %}
+   {% if pago_codi %}
+     <p>Tu pedido #{{ order_number }} está pendiente de pago ({{ total_price | money }}).</p>
+     <p><a href="https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar?pedido={{ order_number }}">Pagar ahora con CoDi</a></p>
+   {% endif %}
+   ```
+   El enlace abre la página con el número de pedido ya escrito. Si en tu prueba el bloque no aparece,
+   quita el `{% if pago_codi %}`/`{% endif %}` o cambia la condición por
+   `{% if unique_gateways contains "Pagar con CoDi" %}`.
+
+Fuentes de Shopify usadas (consultadas en diciembre 2026):
+- Token por *client credentials grant* (`POST https://{tienda}.myshopify.com/admin/oauth/access_token`,
+  `grant_type=client_credentials`, dura ~24 h, se guarda solo en memoria de la Lambda):
+  https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant
+- Versión estable de la API: **2026-10**: https://shopify.dev/docs/api/usage/versioning
+- `orderMarkAsPaid(input: OrderMarkAsPaidInput!)` (`{"input": {"id": "gid://shopify/Order/..."}}`, scope `write_orders`):
+  https://shopify.dev/docs/api/admin-graphql/latest/mutations/orderMarkAsPaid
+- `webhookSubscriptionCreate(topic, webhookSubscription: {uri})`:
+  https://shopify.dev/docs/api/admin-graphql/latest/mutations/webhookSubscriptionCreate
+- HMAC de webhooks (`X-Shopify-Hmac-SHA256`, cuerpo crudo, client secret):
+  https://shopify.dev/docs/apps/build/webhooks/subscribe/https
+- Variables de notificaciones (`order_number`, `transactions`, `total_price`):
+  https://help.shopify.com/en/manual/orders/notifications/email-variables
+
+Para cambiar la versión de la API: `SHOPIFY_API_VERSION` en `cobraya/cobraya_stack.py`.
+
+---
+
+## 7. Configurar pey
+
+1. En el portal de pey crea **una API key nueva solo para CobraYa** (cada API key tiene su propia URL de
+   webhook; así no tocas la de pey-hackaton). Guárdala en `/cobraya/pey-api-key`.
+2. En esa API key configura la URL del webhook = tu `PeyWebhookUrl` y copia el secreto `whsec_...`
+   a `/cobraya/pey-webhook-secret`.
+
+---
+
+## 8. Probar con $0.01
+
+1. En la tienda de desarrollo crea un producto de **$0.01 MXN** que **no requiera envío**
+   (o deja el envío gratis), para que el total sea exactamente $0.01. La tienda debe estar en **MXN**
+   (CobraYa ignora pedidos en otra moneda).
+2. Compra ese producto y elige **"Pagar con CoDi"**. En el admin el pedido queda *Pendiente*.
+3. Abre tu `PaginaPagoUrl` en el celular, escribe el número de pedido (con o sin `#`) → debe mostrar `$0.01 MXN`.
+4. Escribe tu celular (el que tienes registrado en CoDi en tu app bancaria) → *Enviar cobro a mi celular*.
+5. Acepta el cobro en tu app bancaria. En unos segundos la página cambia a **"Pago recibido"** y en Shopify
+   el pedido pasa a **Pagado**.
+6. Prueba también: dejar vencer un cobro (~6.5 min) y reintentar; y el botón de QR desde la computadora.
+
+Si algo falla, revisa los logs: AWS Console → CloudWatch → *Log groups* → los que empiezan con
+`CobraYaStack-`. Los logs nunca muestran teléfonos, datos bancarios ni secretos.
+Para ver un pedido: DynamoDB → tabla de `TableName` → *Explore items* → `pk = PEDIDO#1001`.
+
+---
+
+## 9. Ajustes y límites
+
+| Qué | Dónde | Valor |
+|---|---|---|
+| Cobros máximos por pedido | `MAX_COBROS_POR_PEDIDO` en el stack | 5 |
+| Vigencia del cobro push | pey (mínimo) | 360 s; se marca vencido a los 390 s |
+| Vigencia del QR | `VIGENCIA_QR` en el stack | 600 s (nunca 0) |
+| Reintentos a Shopify | Lambda de mantenimiento, cada minuto | hasta 60 intentos, luego `error_shopify` |
+| Registros en DynamoDB | TTL | se borran solos a los 180 días |
+
+Costo: con tráfico de hackatón queda dentro de la capa gratuita (la regla de cada minuto son ~43 mil
+ejecuciones cortas al mes).
