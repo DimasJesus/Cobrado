@@ -21,14 +21,16 @@ from tests.unit.fakes import FakeOpener, http_error, shopify_responder
 from tests.unit.test_pey_signature import headers_for
 
 PEY_KEY = __import__("signature").decode_secret(FAKE_PEY_SECRET)
-CLAVE = "4f9baf2b8ebd0f75ec73eb9bac6e4519"  # "key" de order_status_url (formato del ejemplo de shopify.dev)
+CLAVE = "4f9baf2b8ebd0f75ec73eb9bac6e4519"  # "token" del pedido de Shopify (32 hex)
 
 ORDEN = {
     "id": 5551234, "admin_graphql_api_id": "gid://shopify/Order/5551234", "order_number": 1001,
     "name": "#1001", "total_price": "0.01", "currency": "MXN", "financial_status": "pending",
     "payment_gateway_names": ["Pagar con CoDi"], "email": "ana.secreta@example.com",
     "customer": {"first_name": "Ana", "last_name": "Secreta"},
-    "order_status_url": f"https://tienda-prueba.myshopify.com/56174706753/orders/8be02e56/authenticate?key={CLAVE}",
+    "token": CLAVE,
+    # Como en la tienda real: order_status_url llega SIN "key".
+    "order_status_url": f"https://tienda-prueba.myshopify.com/56174706753/orders/{CLAVE}/authenticate",
 }
 
 
@@ -188,7 +190,7 @@ def test_pagina_html_dice_quien_cobra_y_tiene_csp(aws):
     assert 'params.get("k")' in r["body"] and '"?k=" + encodeURIComponent(clave)' in r["body"]
 
 
-# ---- Clave del pedido (parámetro k = "key" de order_status_url) ----
+# ---- Clave del pedido (parámetro k = "token" del pedido de Shopify) ----
 
 RUTAS = [("GET", "/api/pedido/{numero}", None),
          ("POST", "/api/pedido/{numero}/push", {"telefono": "5512345678"}),
@@ -257,22 +259,31 @@ def test_shopify_body_base64_se_decodifica_antes_de_verificar(aws):
     assert pedidos.obtener_pedido(aws, "1001")["estado"] == "pendiente"
 
 
-@pytest.mark.parametrize("cambio", [
-    {"order_status_url": None},
-    {"order_status_url": ""},
-    {"order_status_url": "https://tienda-prueba.myshopify.com/1/orders/abc/authenticate"},
-    {"order_status_url": "https://tienda-prueba.myshopify.com/1/orders/abc/authenticate?key="},
-])
-def test_shopify_webhook_sin_key_en_order_status_url_se_ignora(aws, capsys, cambio):
-    orden = {k: v for k, v in ORDEN.items() if k != "order_status_url"}
-    if cambio["order_status_url"] is not None:
-        orden.update(cambio)
+_SIN_TOKEN = object()
+
+
+@pytest.mark.parametrize("token", [_SIN_TOKEN, None, "", "   ", 12345, ["x"]])
+def test_shopify_webhook_sin_token_se_ignora(aws, capsys, token):
+    orden = {k: v for k, v in ORDEN.items() if k != "token"}
+    # Aunque order_status_url trajera "key", ya no se usa: la clave es solo el token.
+    orden["order_status_url"] += "?key=abcdefg"
+    if token is not _SIN_TOKEN:
+        orden["token"] = token
     r = shopify_webhook.handler(evento_shopify(orden), None)
     assert r["statusCode"] == 200 and json.loads(r["body"])["ok"]
     assert pedidos.obtener_pedido(aws, "1001") is None
     salida = capsys.readouterr().out
-    assert "order_status_url sin key" in salida
-    assert "ana.secreta" not in salida and "Secreta" not in salida
+    assert "sin token" in salida
+    assert "ana.secreta" not in salida and "Secreta" not in salida and "abcdefg" not in salida
+
+
+def test_shopify_webhook_sin_key_en_order_status_url_se_acepta(aws, capsys):
+    # Caso de la tienda real: order_status_url sin "key", pero con token.
+    assert "key=" not in ORDEN["order_status_url"]
+    assert shopify_webhook.handler(evento_shopify(ORDEN), None)["statusCode"] == 200
+    p = pedidos.obtener_pedido(aws, "1001")
+    assert p["clave_hash"] == hashlib.sha256(CLAVE.encode()).hexdigest()
+    assert CLAVE not in capsys.readouterr().out
 
 
 def test_shopify_ignora_otros_metodos_de_pago_y_reintentos(aws):

@@ -12,9 +12,10 @@ Fuentes (shopify.dev, consultadas dic 2026):
 - orderMarkAsPaid(input: OrderMarkAsPaidInput!) -> { order, userErrors }, scope write_orders.
   https://shopify.dev/docs/api/admin-graphql/latest/mutations/orderMarkAsPaid
 - Versión estable más reciente: 2026-10. https://shopify.dev/docs/api/usage/versioning
-- El payload de orders/create trae order_status_url con un parámetro "key", p. ej.
-  ".../orders/123456abcd/authenticate?key=abcdefg". Lo usamos como clave secreta del pedido.
-  https://shopify.dev/docs/api/webhooks/latest (sample payload de orders/create)
+- Clave secreta del pedido: el campo "token" del payload de orders/create (32 caracteres).
+  Es el mismo que aparece en el enlace del correo de confirmación
+  (.../account/orders/<token>/authenticate?key=...). En la tienda real el webhook llega SIN
+  "key" en order_status_url, por eso ya no dependemos de ese parámetro.
 """
 import base64
 import hashlib
@@ -77,14 +78,6 @@ def _normalizar_gateway(nombre: str) -> str:
     return " ".join(str(nombre or "").split()).casefold()
 
 
-def _clave_de_status_url(url) -> str | None:
-    """El parámetro "key" de order_status_url, o None si no hay."""
-    if not isinstance(url, str) or not url:
-        return None
-    valores = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("key") or []
-    return next((v for v in valores if v), None)
-
-
 def hash_clave(clave: str) -> str:
     """SHA-256 en hex. Es lo único que se guarda de la clave (nunca la clave en claro)."""
     return hashlib.sha256(clave.encode("utf-8")).hexdigest()
@@ -94,8 +87,8 @@ def pedido_desde_webhook(payload: dict, gateway_codi: str) -> dict | None:
     """Extrae SOLO lo necesario de un webhook orders/create.
 
     Regresa None si el pedido no se pagó con el método manual de CoDi, o si
-    order_status_url no trae "key" (sin clave nadie podría abrir el pedido).
-    De la clave regresa solo su SHA-256 ("clave_hash"); la clave nunca se guarda ni se loguea.
+    el payload no trae "token" (sin clave nadie podría abrir el pedido).
+    Del token regresa solo su SHA-256 ("clave_hash"); el token nunca se guarda ni se loguea.
     No toma nombre, correo, teléfono ni dirección del cliente.
     """
     if not isinstance(payload, dict):
@@ -112,9 +105,9 @@ def pedido_desde_webhook(payload: dict, gateway_codi: str) -> dict | None:
         f"gid://shopify/Order/{payload['id']}" if payload.get("id") else None)
     if numero is None or not gid:
         return None
-    clave = _clave_de_status_url(payload.get("order_status_url"))
-    if not clave:
-        _log(msg="pedido CoDi ignorado", motivo="order_status_url sin key", pedido=str(numero))
+    clave = payload.get("token")
+    if not isinstance(clave, str) or not clave.strip():
+        _log(msg="pedido CoDi ignorado", motivo="sin token", pedido=str(numero))
         return None
     return {
         "numero": str(numero),

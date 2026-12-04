@@ -8,7 +8,7 @@ Tipos de registro:
 Índice "PorEstado" (disperso): gsi_estado + gsi_vence, solo en pedidos con trabajo pendiente
 (cobro activo que puede vencer, o pago que falta marcar en Shopify).
 No se guardan nombre, correo, teléfono ni datos bancarios.
-El pedido guarda "clave_hash": SHA-256 del "key" de order_status_url de Shopify. Sin esa clave
+El pedido guarda "clave_hash": SHA-256 del "token" del pedido de Shopify. Sin esa clave
 (parámetro "k" de la página) no se puede ver el pedido ni mandar cobros.
 """
 import hashlib
@@ -118,7 +118,7 @@ _HASH_VACIO = "0" * 64
 
 
 def clave_valida(pedido: dict | None, clave: str | None) -> bool:
-    """True si `clave` (el "key" de order_status_url) corresponde al pedido.
+    """True si `clave` (el "token" del pedido de Shopify) corresponde al pedido.
 
     Compara SHA-256 en tiempo constante. Si el pedido no existe o no tiene clave_hash
     también se hace la comparación (contra un hash vacío) y se regresa False.

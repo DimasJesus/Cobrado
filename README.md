@@ -58,11 +58,12 @@ el cliente ya pagó, márcalo a mano en Shopify).
 ### Seguridad y reglas que ya cumple
 
 - **El monto sale del pedido guardado** (el total que mandó Shopify), nunca del navegador.
-- **Saber el número de pedido no basta.** La página y su API exigen la clave `k`, que es el parámetro `key`
-  de `order_status_url` de Shopify (llega solo en el botón del correo de confirmación). En DynamoDB se guarda
-  únicamente su SHA-256 (`clave_hash`) y se compara en tiempo constante. Sin `k` o con `k` incorrecta la API
-  responde la misma 404 que para un pedido inexistente. La clave nunca se loguea. Si un webhook
-  `orders/create` no trae `key` en `order_status_url`, el pedido se ignora.
+- **Saber el número de pedido no basta.** La página y su API exigen la clave `k`, que es el **token del
+  pedido** de Shopify (campo `token` del webhook `orders/create`, 32 caracteres; llega solo en el botón del
+  correo de confirmación). En DynamoDB se guarda únicamente su SHA-256 (`clave_hash`) y se compara en tiempo
+  constante. Sin `k` o con `k` incorrecta la API responde la misma 404 que para un pedido inexistente. El
+  token nunca se guarda ni se loguea en claro. Si un webhook `orders/create` no trae `token`, el pedido se
+  ignora (log con motivo `sin token`).
 - **Máximo 5 cobros por pedido** (push + QR) y **solo un cobro activo a la vez**; además, API Gateway limita
   la creación de cobros (2 por segundo, ráfaga de 5).
 - El QR **siempre tiene vigencia** (10 min). Con vigencia 0 un QR de pey no vence y se puede pagar varias veces.
@@ -224,12 +225,15 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
    {% endfor %}
    {% if pago_codi %}
      <p>Tu pedido #{{ order_number }} está pendiente de pago ({{ total_price | money }}).</p>
-     {% assign clave_pago = order_status_url | split: "key=" | last | split: "&" | first %}
-     <p><a href="https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar?pedido={{ order_number }}&k={{ clave_pago | url_encode }}">Pagar ahora con CoDi</a></p>
+     {% assign cobraya_k = order_status_url | split: '/orders/' | last | split: '/' | first | split: '?' | first %}
+     <p><a href="https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar?pedido={{ order_number }}&k={{ cobraya_k | url_encode }}">Pagar ahora con CoDi</a></p>
    {% endif %}
    ```
-   El enlace lleva el número de pedido (`pedido`) y la clave (`k`): el parámetro `key` de
-   `order_status_url`, el mismo que llega en el webhook `orders/create`. Sin `k` la página solo dice
+   El enlace lleva el número de pedido (`pedido`) y la clave (`k`): el **token del pedido**, que es el
+   segmento de `order_status_url` que va después de `/orders/` (`.../account/orders/<token>/authenticate?key=...`)
+   y el mismo valor que el campo `token` del webhook `orders/create`. Antes se usaba el parámetro `key` de
+   `order_status_url`, pero en la tienda real el webhook llega **sin** `key` en esa URL (el pedido se ignoraba
+   con *"order_status_url sin key"*); por eso ahora la clave es el token. Sin `k` la página solo dice
    *"Abre el botón de pago que te llegó en tu correo de confirmación."* y la API responde 404 (no hay
    formulario para escribir el número de pedido). No compartas ese enlace: quien lo tenga puede ver el
    pedido y pedir cobros (que siempre van por el monto del pedido). Si en tu prueba el bloque no aparece,
@@ -250,8 +254,9 @@ Fuentes de Shopify usadas (consultadas en diciembre 2026):
 - Variables de notificaciones (`order_number`, `transactions`, `total_price`, `order_status_url`; todas
   disponibles en cualquier plantilla de notificación):
   https://help.shopify.com/en/manual/fulfillment/setup/notifications/email-variables
-- `order_status_url` en el payload de `orders/create`, con parámetro `key`
-  (`.../orders/123456abcd/authenticate?key=abcdefg`): https://shopify.dev/docs/api/webhooks/latest
+- Campo `token` en el payload de `orders/create`: https://shopify.dev/docs/api/webhooks/latest
+  (comprobado con la Admin API en la tienda real: es el mismo token que aparece en el enlace del correo,
+  `.../account/orders/<token>/authenticate?key=...`; el webhook real trae `order_status_url` sin `key`).
 - `order.order_status_url` en Liquid ("The URL for the Order status page for the order."):
   https://shopify.dev/docs/api/liquid/objects/order
 

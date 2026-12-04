@@ -5,7 +5,7 @@ GET  /api/pedido/{numero}?k=...      -> estado del pedido (la página lo consult
 POST /api/pedido/{numero}/push?k=... -> {"telefono": "5512345678"}: cobro CoDi al celular
 POST /api/pedido/{numero}/qr?k=...   -> QR CoDi con vigencia (para pagar desde computadora)
 
-"k" es el parámetro "key" de order_status_url de Shopify (llega en el botón del correo de
+"k" es el "token" del pedido de Shopify (llega en el botón del correo de
 confirmación). Sin k, o con k incorrecta, la respuesta es la misma 404 que para un pedido
 inexistente: saber el número de pedido no basta. k nunca se loguea.
 
