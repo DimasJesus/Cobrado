@@ -14,33 +14,24 @@ que mande el navegador. Solo se muestran número de pedido, monto, estado y QR.
 """
 import html
 import json
-import os
 import re
 import secrets
 from pathlib import Path
 
-import clientes
-import config
+import cobros
 import pedidos
 import pey_client
-from http_utils import cuerpo_crudo, json_resp, log
+from http_utils import cuerpo_crudo, json_resp
 
-VIGENCIA_PUSH = pey_client.EXPIRACION_MINIMA        # 360 s: lo que dura el cobro en el banco
-MARGEN_VENCIMIENTO = 30                              # lo marcamos vencido un poco después
-VIGENCIA_QR = int(os.environ.get("VIGENCIA_QR", "600"))  # NUNCA 0 (sería pagable varias veces)
 _PLANTILLA = (Path(__file__).parent / "pagina.html").read_text(encoding="utf-8")
 
 
 def _max_cobros() -> int:
-    return int(os.environ.get("MAX_COBROS_POR_PEDIDO", "5"))
+    return cobros.max_cobros()
 
 
 def _comercio() -> str:
-    return os.environ.get("COMERCIO_NOMBRE", "la tienda")
-
-
-def _concepto(numero: str) -> str:
-    return f"Pedido {numero} {_comercio()}"[:pey_client.LARGO_MAX_CONCEPTO]
+    return cobros.comercio()
 
 
 def _pagina(event) -> dict:
@@ -71,7 +62,7 @@ def _cuerpo_json(event) -> dict:
         return {}
 
 
-NO_ENCONTRADO = "No encontramos ese pedido. Revisa el número."
+NO_ENCONTRADO = cobros.NO_ENCONTRADO
 
 
 def _no_encontrado() -> dict:
@@ -94,46 +85,9 @@ def _estado(p: dict) -> dict:
 
 
 def _cobrar(numero: str, tipo: str, telefono: str | None) -> dict:
-    t = pedidos.tabla()
-    ahora = pedidos.ahora()
-    vigencia = VIGENCIA_PUSH + MARGEN_VENCIMIENTO if tipo == "pn" else VIGENCIA_QR
-    try:
-        p = pedidos.reservar_cobro(t, numero, tipo, ahora, vigencia, _max_cobros())
-    except pedidos.CobroNoPermitido as e:
-        if e.codigo == "no_existe":
-            return _no_encontrado()
-        cuerpo = {"error": str(e), "codigo": e.codigo}
-        actual = pedidos.obtener_pedido(t, numero)
-        if actual:
-            cuerpo["pedido"] = pedidos.vista_publica(actual, ahora, _max_cobros())
-        return json_resp(409, cuerpo)
-
-    metadata = {"pedido": numero, "origen": "cobraya"}
-    try:
-        api = clientes.pey()
-        if tipo == "pn":
-            r = api.cobro_push(p["monto"], telefono, _concepto(numero), metadata,
-                               num_ref=pey_client.num_ref_para(numero), expiracion=VIGENCIA_PUSH)
-            pedidos.registrar_referencia(t, numero, p["cobro_id"], "pn", r["transactionId"], ahora)
-        else:
-            r = api.crear_qr(p["monto"], _concepto(numero), metadata,
-                             num_ref=pey_client.num_ref_para(numero), expiracion=VIGENCIA_QR)
-            pedidos.registrar_referencia(t, numero, p["cobro_id"], "qr", r["id"], ahora,
-                                         qr_texto=r.get("qrString"), qr_imagen=r.get("qrImage"))
-    except (pey_client.PeyError, config.ConfigError, ValueError) as e:
-        # Sin teléfono ni API key en el log: solo el tipo de error de pey.
-        log(msg="cobro rechazado", pedido=numero, tipo=tipo,
-            status=getattr(e, "status", None), error_tipo=getattr(e, "tipo", None),
-            request_id=getattr(e, "request_id", None))
-        mensaje = "No pudimos generar el cobro. Intenta de nuevo en un momento."
-        if getattr(e, "tipo", None) == "INVALID_PARAMETER" and tipo == "pn":
-            mensaje = "Revisa tu número de celular (debe estar registrado en CoDi en tu app bancaria)."
-        pedidos.liberar_cobro(t, numero, p["cobro_id"], mensaje, ahora)
-        return json_resp(502, {"error": mensaje})
-
-    log(msg="cobro enviado", pedido=numero, tipo=tipo)
-    actual = pedidos.obtener_pedido(t, numero)
-    return json_resp(200, pedidos.vista_publica(actual, pedidos.ahora(), _max_cobros()))
+    """La lógica vive en cobros.py (compartida con el cobro automático, CobroAutoFn)."""
+    status, cuerpo = cobros.cobrar(numero, tipo, telefono, origen="pagina")
+    return _no_encontrado() if status == 404 else json_resp(status, cuerpo)
 
 
 def handler(event, context):

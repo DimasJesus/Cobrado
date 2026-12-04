@@ -27,6 +27,15 @@ PARAMS_SHOPIFY_API = [PARAM_SHOP_DOMAIN, PARAM_SHOPIFY_CLIENT_ID, PARAM_SHOPIFY_
 SHOPIFY_API_VERSION = "2026-10"  # versión estable más reciente (shopify.dev/docs/api/usage/versioning)
 
 
+def _es_verdadero(valor, por_defecto: bool) -> bool:
+    """El contexto llega como bool desde cdk.json o como texto desde -c clave=valor."""
+    if valor is None:
+        return por_defecto
+    if isinstance(valor, bool):
+        return valor
+    return str(valor).strip().lower() not in ("false", "0", "no", "off", "")
+
+
 class CobraYaStack(Stack):
 
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
@@ -34,6 +43,9 @@ class CobraYaStack(Stack):
 
         comercio = self.node.try_get_context("cobraya:comercio_nombre") or "Mi Tienda"
         gateway = self.node.try_get_context("cobraya:codi_gateway_name") or "Pagar con CoDi"
+        # Cobro push automático al celular del checkout (true por defecto).
+        # Para apagarlo: "cobraya:cobro_automatico": false en cdk.json, o -c cobraya:cobro_automatico=false
+        cobro_automatico = _es_verdadero(self.node.try_get_context("cobraya:cobro_automatico"), True)
 
         # 1) Tabla única: pedidos, referencias de cobros e idempotencia de pagos.
         tabla = dynamodb.Table(
@@ -91,6 +103,15 @@ class CobraYaStack(Stack):
         pey_fn = funcion("PeyWebhookFn", "pey_webhook.handler", 20,
                          [PARAM_PEY_WEBHOOK_SECRET, *PARAMS_SHOPIFY_API])
         mant_fn = funcion("MantenimientoFn", "mantenimiento.handler", 60, PARAMS_SHOPIFY_API)
+
+        if cobro_automatico:
+            # Misma configuración que la página (cobro push a pey). Se invoca de forma
+            # asíncrona y SIN reintentos: un reintento podría duplicar el aviso al cliente,
+            # y si falla el cliente aún tiene la página /pagar del correo.
+            cobro_fn = funcion("CobroAutoFn", "cobro_auto.handler", 15, [PARAM_PEY_API_KEY])
+            cobro_fn.configure_async_invoke(retry_attempts=0, max_event_age=Duration.minutes(5))
+            cobro_fn.grant_invoke(shopify_fn)  # lambda:InvokeFunction solo para ShopifyWebhookFn
+            shopify_fn.add_environment("COBRO_AUTO_FN", cobro_fn.function_name)
 
         # 2) Tarea programada: vence cobros sin pagar y reintenta Shopify cada minuto.
         events.Rule(

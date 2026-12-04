@@ -1,10 +1,12 @@
 # CobraYa: cobros CoDi para pedidos de Shopify (con pey)
 
 CobraYa deja que tus clientes de Shopify paguen con **CoDi** (Banco de México) usando la API de
-[pey](https://docs.pey.mx). El cliente compra con el método de pago manual **"Pagar con CoDi"**,
-entra a una página con su número de pedido, escribe su celular y le llega la solicitud de cobro
-a su app bancaria. Cuando paga, la página cambia sola a **"Pago recibido"** y el pedido se marca
-como pagado en Shopify automáticamente.
+[pey](https://docs.pey.mx). El cliente compra con el método de pago manual **"Pagar con CoDi"** y
+**en cuanto se crea el pedido le llega la solicitud de cobro a su app bancaria**, al celular que escribió en
+el checkout (cobro automático; no tiene que abrir ninguna página). Cuando paga, el pedido se marca como
+pagado en Shopify automáticamente. La página `/pagar` (botón del correo de confirmación) queda como
+**respaldo**: para reintentar el cobro con otro número, si el automático no llegó o venció, o para pagar con
+**QR** desde la computadora.
 
 Todo corre en AWS (región **us-east-2, Ohio**) con AWS CDK en Python: API Gateway + Lambda
 (Python 3.13) + DynamoDB + una regla programada de EventBridge.
@@ -21,8 +23,12 @@ Shopify (pedido con "Pagar con CoDi")
    │  webhook orders/create (firmado con HMAC)
    ▼
 POST /webhook/shopify ──► Lambda ShopifyWebhookFn ──► DynamoDB: pedido "pendiente"
-                                                         ▲
-Cliente en el celular                                    │
+                               │ solo si el pedido es NUEVO y trae celular válido:
+                               │ lambda invoke asíncrono (Event) {numero, telefono}; responde 200 ya
+                               ▼
+                         Lambda CobroAutoFn ──► pey POST /codi/pn (cobro automático al celular)
+                         (misma lógica que /push)                ▲
+Cliente en el celular (respaldo: botón del correo)       │
 GET  /pagar  (página HTML)                               │
 GET  /api/pedido/{n}         (la página pregunta c/3 s) ─┤
 POST /api/pedido/{n}/push    ──► Lambda PaginaPagoFn ──► pey POST /codi/pn  (cobro al celular)
@@ -45,12 +51,13 @@ el cliente ya pagó, márcalo a mano en Shopify).
 | Archivo | Qué hace |
 |---|---|
 | `app.py` | Crea el stack `CobraYaStack` en us-east-2 |
-| `cobraya/cobraya_stack.py` | Infraestructura (tabla, 4 Lambdas, API, regla programada, permisos) |
+| `cobraya/cobraya_stack.py` | Infraestructura (tabla, 5 Lambdas, API, regla programada, permisos) |
 | `lambda/pey_client.py` | **Todo lo de pey** (cobro push, QR, lectura de avisos). Para cambiar de proveedor, cambia este archivo |
 | `lambda/shopify_client.py` | **Todo lo de Shopify** (HMAC del webhook, token, `orderMarkAsPaid`, registro de webhook) |
 | `lambda/signature.py` | Verificación de firmas Standard Webhooks de pey (igual que en pey-hackaton) |
 | `lambda/pedidos.py` | DynamoDB: pedidos, límites de cobros, idempotencia, vencimientos |
-| `lambda/shopify_webhook.py`, `pey_webhook.py`, `pagina.py`, `mantenimiento.py` | Las 4 Lambdas |
+| `lambda/cobros.py` | Lógica **única** para crear un cobro (reserva, límite, un cobro activo, monto guardado, liberar si falla). La usan la página y el cobro automático |
+| `lambda/shopify_webhook.py`, `cobro_auto.py`, `pey_webhook.py`, `pagina.py`, `mantenimiento.py` | Las 5 Lambdas |
 | `lambda/pagina.html` | La página de pago (HTML + JS sin frameworks) |
 | `scripts/registrar_webhook.py` | Registra el webhook `orders/create` en Shopify (se corre una vez) |
 | `tests/unit/` | Pruebas (AWS, pey y Shopify simulados; no se usa nada real) |
@@ -74,6 +81,24 @@ el cliente ya pagó, márcalo a mano en Shopify).
 - **Datos personales:** no se guarda nombre, correo, teléfono ni datos bancarios del pagador
   (la metadata de los avisos de pey trae CLABE y clave de rastreo: no se guarda ni se loguea).
   La página muestra solo número de pedido, monto, estado y QR.
+- **Teléfono del cobro automático:** se lee del webhook `orders/create` (en este orden:
+  `billing_address.phone`, `phone`, `customer.phone`, `shipping_address.phone`; se usa el primero válido),
+  se normaliza (solo dígitos; `+52 …` y `+521 …` → 10 dígitos) y se valida. Solo viaja en memoria:
+  webhook → invocación asíncrona de `CobroAutoFn` → pey. **Nunca** se guarda en DynamoDB ni se escribe en
+  los logs, ni completo ni en parte (sin teléfono válido el log dice solo el motivo y el número de pedido).
+- **Sin cobros duplicados por reintentos:** el cobro automático solo se pide si el pedido se guardó por
+  primera vez (si Shopify reenvía el webhook no se vuelve a pedir), `CobroAutoFn` no tiene reintentos
+  asíncronos, y usa la misma reserva atómica que la página: si el pedido ya está pagado o ya tiene un cobro
+  activo, no hace nada. El intento automático cuenta para el límite de 5 cobros.
+
+### Datos protegidos
+
+| Nivel | Dato | Dónde vive | Regla |
+|---|---|---|---|
+| 1 | Secretos (API key de pey, client secret de Shopify, `whsec_…`) | SSM SecureString | Cada Lambda lee solo los suyos; nunca en logs |
+| 2 | **Número de teléfono** | Solo en memoria (webhook de Shopify → `CobroAutoFn` → pey; o navegador → página → pey) | Nunca en DynamoDB ni en logs (ni parcial) |
+| 3 | Clave del pedido (`token` de Shopify, parámetro `k`) | DynamoDB solo como SHA-256 (`clave_hash`) | Nunca en claro ni en logs |
+| 4 | Nombre, correo, dirección del cliente; CLABE y rastreo del pagador | No se guardan | Se ignoran al leer los webhooks |
 - **Regla 7.3 (no engañar al pagador):** la página dice claramente "Cobra: *tu tienda*", el monto,
   y que el cobro se procesa con pey vía CoDi (Banco de México).
 - Secretos solo en **SSM Parameter Store (SecureString)**; cada Lambda solo puede leer los que necesita.
@@ -114,7 +139,7 @@ Si PowerShell no te deja activar el entorno ("running scripts is disabled"), peg
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
 
-Debe terminar con algo como `68 passed`.
+Debe terminar con algo como `157 passed`.
 
 ---
 
@@ -193,7 +218,7 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
 3. **Método de pago manual:** en el admin de la tienda → *Configuración → Pagos → Métodos de pago manuales →
    Crear método de pago personalizado*.
    - Nombre (debe coincidir con `cobraya:codi_gateway_name`): **`Pagar con CoDi`**
-   - Instrucciones de pago (texto fijo; el enlace de pago va en el correo, paso 5):
+   - Instrucciones de pago (texto fijo; el enlace de pago va en el correo, paso 6):
 
      ```
      Paga con CoDi desde tu celular: abre el botón "Pagar ahora con CoDi" de tu correo de confirmación.
@@ -201,7 +226,14 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
      Tu pedido quedará pendiente hasta que recibamos el pago.
      ```
      Los pedidos con este método se crean como *Pendientes*.
-4. **Webhook `orders/create`:** se registra con la mutación GraphQL `webhookSubscriptionCreate`
+   - Si quieres, agrega: *"Te enviaremos la solicitud de cobro al celular que escribiste en el checkout."*
+4. **Teléfono obligatorio en el checkout (para el cobro automático):** *Configuración → Finalizar compra
+   (Checkout)* → en los campos del formulario, pon el **número de teléfono** como **Obligatorio**
+   (teléfono de la dirección de envío y, si aparece, de la de facturación). Ese es el celular al que llega el
+   cobro: conviene que el texto del campo pida *"Celular registrado en CoDi (10 dígitos)"* si tu tema lo
+   permite. Si el pedido llega sin un celular válido no pasa nada malo: se guarda igual y el cliente paga
+   desde el botón del correo.
+5. **Webhook `orders/create`:** se registra con la mutación GraphQL `webhookSubscriptionCreate`
    (topic `ORDERS_CREATE`). Así queda firmado con el client secret de tu app. Con los parámetros ya en SSM y el
    stack desplegado, corre **una vez**:
 
@@ -211,7 +243,7 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
    (usa tu `ShopifyWebhookUrl`). Debe imprimir `Webhook registrado: gid://shopify/WebhookSubscription/...`.
    No crees el webhook desde *Configuración → Notificaciones → Webhooks* del admin: esos se firman con otra
    llave y CobraYa los rechazaría con 401.
-5. **Correo de confirmación (obligatorio: es el único enlace de pago):** *Configuración → Notificaciones →
+6. **Correo de confirmación (respaldo; obligatorio: es el único enlace a la página de pago):** *Configuración → Notificaciones →
    Confirmación de pedido → Editar código*, y pega esto donde quieras que aparezca el botón (cambia la URL por
    tu `PaginaPagoUrl`). A nivel pedido no hay una variable con el método de pago, así que se revisan las
    transacciones:
@@ -275,16 +307,21 @@ Para cambiar la versión de la API: `SHOPIFY_API_VERSION` en `cobraya/cobraya_st
 
 ## 8. Probar con $0.01
 
-1. En la tienda de desarrollo crea un producto de **$0.01 MXN** que **no requiera envío**
-   (o deja el envío gratis), para que el total sea exactamente $0.01. La tienda debe estar en **MXN**
+1. En la tienda de desarrollo crea un producto de **$0.01 MXN** con **envío gratis** (si el producto no
+   requiere envío, el checkout puede no pedir dirección ni teléfono y no habría cobro automático),
+   para que el total sea exactamente $0.01. La tienda debe estar en **MXN**
    (CobraYa ignora pedidos en otra moneda).
-2. Compra ese producto y elige **"Pagar con CoDi"**. En el admin el pedido queda *Pendiente*.
-3. Abre en el celular el botón **"Pagar ahora con CoDi"** del correo de confirmación → debe mostrar `$0.01 MXN`.
+2. Compra ese producto, escribe en el checkout **tu celular registrado en CoDi** (con o sin `+52`) y elige
+   **"Pagar con CoDi"**. En el admin el pedido queda *Pendiente*.
+3. **Sin abrir nada**, en unos segundos te llega la solicitud de cobro de `$0.01` a tu app bancaria
+   (cobro automático). Acéptala: en Shopify el pedido pasa a **Pagado**.
+4. Respaldo: abre en el celular el botón **"Pagar ahora con CoDi"** del correo de confirmación → debe mostrar
+   `$0.01 MXN` (y "Esperando tu pago" mientras el cobro automático siga activo, o "Pago recibido" si ya pagaste).
    Prueba también abrir `PaginaPagoUrl` sin `&k=...` (o con otra `k`): no debe mostrar el pedido.
-4. Escribe tu celular (el que tienes registrado en CoDi en tu app bancaria) → *Enviar cobro a mi celular*.
-5. Acepta el cobro en tu app bancaria. En unos segundos la página cambia a **"Pago recibido"** y en Shopify
-   el pedido pasa a **Pagado**.
-6. Prueba también: dejar vencer un cobro (~6.5 min) y reintentar; y el botón de QR desde la computadora.
+5. Haz otra compra **rechazando o dejando vencer** el cobro automático (~6.5 min): desde la página puedes
+   reintentar con *Enviar cobro a mi celular* o con el QR desde la computadora.
+6. Para probar sin cobro automático: despliega con `cdk deploy -c cobraya:cobro_automatico=false`
+   (o ponlo en `false` en `cdk.json`); entonces el cobro solo sale desde la página.
 
 Si algo falla, revisa los logs: AWS Console → CloudWatch → *Log groups* → los que empiezan con
 `CobraYaStack-`. Los logs nunca muestran teléfonos, datos bancarios ni secretos.
@@ -301,6 +338,7 @@ Para ver un pedido: DynamoDB → tabla de `TableName` → *Explore items* → `p
 | Vigencia del QR | `VIGENCIA_QR` en el stack | 600 s (nunca 0) |
 | Reintentos a Shopify | Lambda de mantenimiento, cada minuto | hasta 60 intentos, luego `error_shopify` |
 | Registros en DynamoDB | TTL | se borran solos a los 180 días |
+| Cobro automático al crear el pedido | `cobraya:cobro_automatico` en `cdk.json` (o `-c` al desplegar) | `true`; con `false` no se crea `CobroAutoFn` y solo cobra la página |
 
 Costo: con tráfico de hackatón queda dentro de la capa gratuita (la regla de cada minuto son ~43 mil
 ejecuciones cortas al mes).

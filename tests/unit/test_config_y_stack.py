@@ -44,7 +44,7 @@ def template():
 
 def test_recursos_del_stack(template):
     template.resource_count_is("AWS::DynamoDB::Table", 1)
-    template.resource_count_is("AWS::Lambda::Function", 4)
+    template.resource_count_is("AWS::Lambda::Function", 5)  # + CobroAutoFn
     template.has_resource_properties("AWS::Lambda::Function", {"Runtime": "python3.13"})
     template.has_resource_properties("AWS::DynamoDB::Table", {
         "TimeToLiveSpecification": {"AttributeName": "ttl", "Enabled": True},

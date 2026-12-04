@@ -119,6 +119,30 @@ def pedido_desde_webhook(payload: dict, gateway_codi: str) -> dict | None:
     }
 
 
+CAMPOS_TELEFONO = (("billing_address", "phone"), ("phone",), ("customer", "phone"),
+                   ("shipping_address", "phone"))
+
+
+def telefono_desde_webhook(payload: dict) -> str | None:
+    """Celular del checkout (10 dígitos) para el cobro automático, o None.
+
+    Revisa billing_address.phone, phone, customer.phone y shipping_address.phone en ese
+    orden y regresa el PRIMERO que sea un celular válido (normalizado con
+    pey_client.normalizar_telefono). Solo vive en memoria: nunca se guarda ni se loguea.
+    """
+    from pey_client import normalizar_telefono
+    if not isinstance(payload, dict):
+        return None
+    for ruta in CAMPOS_TELEFONO:
+        valor = payload
+        for llave in ruta:
+            valor = valor.get(llave) if isinstance(valor, dict) else None
+        telefono = normalizar_telefono(valor)
+        if telefono:
+            return telefono
+    return None
+
+
 def normalizar_dominio(dominio: str) -> str:
     """Acepta 'mitienda', 'mitienda.myshopify.com' o 'https://mitienda.myshopify.com/'."""
     d = (dominio or "").strip().lower()

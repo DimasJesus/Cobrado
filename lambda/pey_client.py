@@ -42,6 +42,21 @@ def telefono_valido(telefono: str) -> bool:
     return bool(_TELEFONO.match(telefono or ""))
 
 
+def normalizar_telefono(texto) -> str | None:
+    """Celular a 10 dígitos para CoDi, o None si no es válido.
+
+    Deja solo dígitos ("+52 55-1234 5678" -> "525512345678"); si quedan 12 que empiezan
+    con "52", o 13 que empiezan con "521", se queda con los últimos 10.
+    """
+    if not isinstance(texto, (str, int)) or isinstance(texto, bool):
+        return None
+    digitos = re.sub(r"\D", "", str(texto))
+    if (len(digitos) == 12 and digitos.startswith("52")) or (
+            len(digitos) == 13 and digitos.startswith("521")):
+        digitos = digitos[-10:]
+    return digitos if telefono_valido(digitos) else None
+
+
 def num_ref_para(numero_pedido: str) -> str:
     """numRef de pey: 1 a 7 dígitos. Usamos los últimos 7 dígitos del número de pedido."""
     digitos = re.sub(r"\D", "", numero_pedido or "")[-7:]
