@@ -1,0 +1,15 @@
+*.swp
+__pycache__
+.pytest_cache
+.venv
+*.egg-info
+
+# CDK asset staging directory
+.cdk.staging
+cdk.out
+
+# Salida generada por cdk deploy
+cdk-outputs.json
+
+# Node (CLI de CDK si se instala local)
+node_modules
