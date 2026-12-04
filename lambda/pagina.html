@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pagar con CoDi · {{COMERCIO}}</title>
+<style nonce="{{NONCE}}">
+  :root { --tinta:#17202a; --suave:#5d6d7e; --linea:#d5dbe1; --fondo:#f5f7f9; --marca:#0b6e4f; --error:#b03a2e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--tinta); background:var(--fondo); }
+  main { max-width:440px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:1.35rem; margin:0 0 4px; }
+  .quien { color:var(--suave); margin:0 0 18px; }
+  .tarjeta { background:#fff; border:1px solid var(--linea); border-radius:12px; padding:16px; margin-bottom:14px; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  input { width:100%; font-size:1.15rem; padding:12px; border:1px solid var(--linea); border-radius:8px; }
+  button { width:100%; font-size:1.05rem; font-weight:600; padding:13px; margin-top:10px; border-radius:8px; border:0; background:var(--marca); color:#fff; cursor:pointer; }
+  button.secundario { background:#fff; color:var(--marca); border:1px solid var(--marca); }
+  button:disabled { opacity:.55; cursor:default; }
+  .monto { font-size:2rem; font-weight:700; margin:4px 0; }
+  .fila { display:flex; justify-content:space-between; color:var(--suave); }
+  .estado { font-weight:700; }
+  .aviso { font-size:.92rem; color:var(--suave); }
+  .error { color:var(--error); font-weight:600; }
+  .ok { text-align:center; }
+  .ok .marca { width:64px; height:64px; margin:0 auto 8px; border-radius:50%; background:var(--marca); color:#fff; font-size:2.2rem; line-height:64px; }
+  #qr img { display:block; width:100%; max-width:280px; margin:8px auto; image-rendering:pixelated; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pagar con CoDi</h1>
+  <p class="quien">Cobra: <strong>{{COMERCIO}}</strong></p>
+
+  <section class="tarjeta" id="buscar">
+    <label for="pedido">Número de pedido</label>
+    <input id="pedido" inputmode="numeric" autocomplete="off" placeholder="Ej. 1001">
+    <button id="btnBuscar" type="button">Continuar</button>
+    <p class="error" id="errBuscar" hidden></p>
+  </section>
+
+  <section id="detalle" hidden>
+    <div class="tarjeta">
+      <div class="fila"><span>Pedido</span><span id="dPedido"></span></div>
+      <div class="monto" id="dMonto"></div>
+      <div class="fila"><span>Estado</span><span class="estado" id="dEstado"></span></div>
+    </div>
+
+    <div class="tarjeta" id="cobrar" hidden>
+      <p class="aviso"><strong>{{COMERCIO}}</strong> te enviará una solicitud de cobro CoDi por
+        <strong id="dMonto2"></strong> a tu app bancaria. Antes de aceptar, revisa que el comercio y
+        el monto coincidan. El cobro se procesa con pey a través de CoDi (Banco de México).</p>
+      <label for="tel">Tu celular (10 dígitos, el registrado en CoDi)</label>
+      <input id="tel" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="5512345678">
+      <button id="btnPush" type="button">Enviar cobro a mi celular</button>
+      <button id="btnQr" class="secundario" type="button">¿Estás en computadora? Generar código QR</button>
+      <p class="aviso" id="dIntentos"></p>
+      <p class="error" id="errCobro" hidden></p>
+    </div>
+
+    <div class="tarjeta" id="esperando" hidden>
+      <p id="txtEsperando"></p>
+      <div id="qr" hidden>
+        <p class="aviso">Escanea este QR con la app de tu banco (menú CoDi). Cobra <strong>{{COMERCIO}}</strong> por <strong id="dMonto3"></strong>.</p>
+        <img id="qrImg" alt="Código QR CoDi">
+      </div>
+      <p class="aviso">Tiempo restante: <span id="dRestante"></span>. Esta página se actualiza sola.</p>
+    </div>
+
+    <div class="tarjeta ok" id="pagado" hidden>
+      <div class="marca">&#10003;</div>
+      <h2>Pago recibido</h2>
+      <p>Gracias. {{COMERCIO}} ya recibió tu pago y procesará tu pedido.</p>
+    </div>
+
+    <div class="tarjeta" id="revisando" hidden>
+      <p>Recibimos un pago para este pedido y lo estamos revisando. La tienda se pondrá en contacto contigo.</p>
+    </div>
+  </section>
+</main>
+<script nonce="{{NONCE}}">
+(function () {
+  "use strict";
+  var MAX = {{MAX_COBROS}};
+  var base = location.pathname.replace(/\/pagar\/?$/, "/").replace(/\/?$/, "/");
+  var $ = function (id) { return document.getElementById(id); };
+  var numero = null, timer = null, cuenta = null, restante = 0;
+
+  function limpiar(t) { return String(t || "").trim().replace(/^#+/, ""); }
+  function api(ruta, opciones) {
+    return fetch(base + "api/pedido/" + encodeURIComponent(numero) + ruta, opciones)
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); });
+  }
+  function mostrarError(id, msg) { $(id).textContent = msg || ""; $(id).hidden = !msg; }
+  function fmt(s) { s = Math.max(0, s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+
+  function pintar(v) {
+    var monto = "$" + v.monto + " " + v.moneda;
+    $("dPedido").textContent = "#" + v.pedido;
+    $("dMonto").textContent = monto; $("dMonto2").textContent = monto; $("dMonto3").textContent = monto;
+    var textos = { pendiente: "Pendiente de pago", esperando: "Esperando tu pago",
+                   vencido: "El cobro venció", pagado: "Pago recibido", revisando: "En revisión" };
+    $("dEstado").textContent = textos[v.estado] || v.estado;
+    $("detalle").hidden = false;
+    $("cobrar").hidden = !(v.estado === "pendiente" || v.estado === "vencido");
+    $("esperando").hidden = v.estado !== "esperando";
+    $("pagado").hidden = v.estado !== "pagado";
+    $("revisando").hidden = v.estado !== "revisando";
+    $("dIntentos").textContent = v.intentos_restantes < MAX ?
+      "Intentos de cobro restantes: " + v.intentos_restantes : "";
+    var sinIntentos = v.intentos_restantes <= 0;
+    $("btnPush").disabled = sinIntentos; $("btnQr").disabled = sinIntentos;
+    if (v.estado === "vencido") mostrarError("errCobro", "El cobro anterior venció sin pago. Puedes intentar de nuevo.");
+    if (v.mensaje) mostrarError("errCobro", v.mensaje);
+    if (v.estado === "esperando") {
+      $("txtEsperando").textContent = v.cobro_tipo === "qr" ? "" :
+        "Te enviamos la solicitud de cobro. Abre la app de tu banco y acepta el cobro de " + monto + ".";
+      $("qr").hidden = !(v.cobro_tipo === "qr" && v.qr_imagen);
+      if (v.qr_imagen) $("qrImg").src = "data:image/png;base64," + v.qr_imagen;
+      restante = v.segundos_restantes || 0; $("dRestante").textContent = fmt(restante);
+      if (!cuenta) cuenta = setInterval(function () { restante--; $("dRestante").textContent = fmt(restante); }, 1000);
+    } else if (cuenta) { clearInterval(cuenta); cuenta = null; }
+    var seguir = v.estado === "esperando";
+    if (seguir && !timer) timer = setInterval(consultar, 3000);
+    if (!seguir && timer) { clearInterval(timer); timer = null; }
+  }
+
+  function consultar() {
+    return api("", { cache: "no-store" }).then(function (r) {
+      if (r.ok) pintar(r.d);
+      else { mostrarError("errBuscar", r.d.error); $("detalle").hidden = true; }
+      return r;
+    }).catch(function () {});
+  }
+
+  function buscar() {
+    numero = limpiar($("pedido").value);
+    mostrarError("errBuscar", "");
+    if (!/^[0-9]{1,12}$/.test(numero)) { mostrarError("errBuscar", "Escribe tu número de pedido (solo números)."); return; }
+    $("btnBuscar").disabled = true;
+    consultar().then(function () { $("btnBuscar").disabled = false; });
+  }
+
+  function cobrar(ruta, datos) {
+    mostrarError("errCobro", "");
+    $("btnPush").disabled = true; $("btnQr").disabled = true;
+    api(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos || {}) })
+      .then(function (r) {
+        if (r.ok) pintar(r.d);
+        else { if (r.d.pedido) pintar(r.d.pedido); mostrarError("errCobro", r.d.error); }
+      })
+      .catch(function () { mostrarError("errCobro", "Sin conexión. Intenta de nuevo."); })
+      .then(function () { $("btnPush").disabled = false; $("btnQr").disabled = false; });
+  }
+
+  $("btnBuscar").addEventListener("click", buscar);
+  $("pedido").addEventListener("keydown", function (e) { if (e.key === "Enter") buscar(); });
+  $("btnPush").addEventListener("click", function () {
+    var tel = $("tel").value.replace(/\D/g, "");
+    if (tel.length !== 10) { mostrarError("errCobro", "Escribe tu celular a 10 dígitos."); return; }
+    cobrar("/push", { telefono: tel });
+  });
+  $("btnQr").addEventListener("click", function () { cobrar("/qr"); });
+
+  var inicial = new URLSearchParams(location.search).get("pedido");
+  if (inicial) { $("pedido").value = limpiar(inicial); buscar(); }
+})();
+</script>
+</body>
+</html>
