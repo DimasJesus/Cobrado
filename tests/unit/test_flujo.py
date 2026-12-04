@@ -312,3 +312,37 @@ def test_pey_monto_distinto_no_marca_shopify(externos):
 def test_pey_evento_desconocido_200(externos):
     r = pey_webhook.handler(evento_pey({"type": "payment_link.status_updated"}), None)
     assert r["statusCode"] == 200
+
+
+# ---- /push acepta los mismos formatos que el cobro automático (normalizar_telefono) ----
+
+@pytest.mark.parametrize("escrito", ["+52 442 123 4567", "+5214421234567", "442-123-4567"])
+def test_push_normaliza_el_telefono(externos, capsys, escrito):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    r = api("POST", "/api/pedido/{numero}/push", "1001", {"telefono": escrito})
+    assert r["statusCode"] == 200 and json.loads(r["body"])["estado"] == "esperando"
+    assert externos["pey"].peticiones[0]["datos"]["phoneNumber"] == "4421234567"
+    # Nunca se guarda ni se loguea (ni en parte)
+    todo = json.dumps(externos["tabla"].scan()["Items"], default=str)
+    salida = capsys.readouterr().out
+    for trozo in {"4421234567"[i:i + 6] for i in range(5)} | {escrito}:
+        assert trozo not in todo and trozo not in salida
+
+
+@pytest.mark.parametrize("escrito", ["+52 442 123 456", "+1 442 123 4567", "4421234", "abc", ""])
+def test_push_telefono_invalido_sigue_dando_400(externos, capsys, escrito):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    r = api("POST", "/api/pedido/{numero}/push", "1001", {"telefono": escrito})
+    assert r["statusCode"] == 400 and json.loads(r["body"]) == {"error": "Escribe tu celular a 10 dígitos."}
+    assert externos["pey"].peticiones == []
+    assert pedidos.obtener_pedido(externos["tabla"], "1001")["cobros"] == 0
+    assert "442123" not in capsys.readouterr().out
+
+
+def test_pagina_html_normaliza_igual_que_el_backend(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    assert 'id="tel" type="tel" inputmode="tel"' in cuerpo
+    assert 'maxlength="24"' in cuerpo  # cabe "+52 1 442 123 4567"
+    assert "normalizarTelefono($(\"tel\").value)" in cuerpo
+    assert 'd.length === 12 && d.indexOf("52") === 0' in cuerpo
+    assert 'd.length === 13 && d.indexOf("521") === 0' in cuerpo

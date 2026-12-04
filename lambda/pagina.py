@@ -14,7 +14,6 @@ que mande el navegador. Solo se muestran número de pedido, monto, estado y QR.
 """
 import html
 import json
-import re
 import secrets
 from pathlib import Path
 
@@ -115,8 +114,9 @@ def handler(event, context):
     if metodo == "GET" and recurso == "/api/pedido/{numero}":
         return _estado(p)
     if metodo == "POST" and recurso == "/api/pedido/{numero}/push":
-        telefono = re.sub(r"\D", "", str(_cuerpo_json(event).get("telefono") or ""))
-        if not pey_client.telefono_valido(telefono):
+        # Misma normalización que el cobro automático: "+52 442 123 4567" -> "4421234567".
+        telefono = pey_client.normalizar_telefono(_cuerpo_json(event).get("telefono"))
+        if telefono is None:
             return json_resp(400, {"error": "Escribe tu celular a 10 dígitos."})
         return _cobrar(numero, "pn", telefono)
     if metodo == "POST" and recurso == "/api/pedido/{numero}/qr":

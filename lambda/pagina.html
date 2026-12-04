@@ -51,7 +51,7 @@
         <strong id="dMonto2"></strong> a tu app bancaria. Antes de aceptar, revisa que el comercio y
         el monto coincidan. El cobro se procesa con pey a través de CoDi (Banco de México).</p>
       <label for="tel">Tu celular (10 dígitos, el registrado en CoDi)</label>
-      <input id="tel" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="5512345678">
+      <input id="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="5512345678">
       <button id="btnPush" type="button">Enviar cobro a mi celular</button>
       <button id="btnQr" class="secundario" type="button">¿Estás en computadora? Generar código QR</button>
       <p class="aviso" id="dIntentos"></p>
@@ -87,6 +87,14 @@
   var params = new URLSearchParams(location.search);
   var numero = null, clave = params.get("k") || "", timer = null, cuenta = null, restante = 0;
 
+  // Igual que pey_client.normalizar_telefono: solo dígitos; +52 (12) o +521 (13) -> últimos 10.
+  function normalizarTelefono(t) {
+    var d = String(t || "").replace(/\D/g, "");
+    if ((d.length === 12 && d.indexOf("52") === 0) || (d.length === 13 && d.indexOf("521") === 0)) {
+      d = d.slice(-10);
+    }
+    return /^[0-9]{10}$/.test(d) ? d : null;
+  }
   function limpiar(t) { return String(t || "").trim().replace(/^#+/, ""); }
   function api(ruta, opciones) {
     return fetch(base + "api/pedido/" + encodeURIComponent(numero) + ruta + "?k=" + encodeURIComponent(clave), opciones)
@@ -147,8 +155,8 @@
   }
 
   $("btnPush").addEventListener("click", function () {
-    var tel = $("tel").value.replace(/\D/g, "");
-    if (tel.length !== 10) { mostrarError("errCobro", "Escribe tu celular a 10 dígitos."); return; }
+    var tel = normalizarTelefono($("tel").value);
+    if (!tel) { mostrarError("errCobro", "Escribe tu celular a 10 dígitos."); return; }
     cobrar("/push", { telefono: tel });
   });
   $("btnQr").addEventListener("click", function () { cobrar("/qr"); });
