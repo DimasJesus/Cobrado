@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import json
 from decimal import Decimal
 
 import pytest
@@ -107,10 +108,13 @@ def test_pedido_desde_webhook_solo_codi_y_sin_datos_personales():
     payload = {"id": 820982911946154508, "admin_graphql_api_id": "gid://shopify/Order/820982911946154508",
                "order_number": 1001, "name": "#1001", "total_price": "199.90", "currency": "MXN",
                "financial_status": "pending", "payment_gateway_names": ["Pagar  con CoDi"],
-               "email": "cliente@example.com", "customer": {"first_name": "Ana"}}
+               "email": "cliente@example.com", "customer": {"first_name": "Ana"},
+               "order_status_url": "https://jsmith.myshopify.com/548380009/orders/123456abcd/authenticate?key=abcdefg"}
     p = shopify_client.pedido_desde_webhook(payload, "pagar con codi")
     assert p == {"numero": "1001", "monto": Decimal("199.90"), "moneda": "MXN",
-                 "shopify_gid": "gid://shopify/Order/820982911946154508", "estado_financiero": "pending"}
+                 "shopify_gid": "gid://shopify/Order/820982911946154508", "estado_financiero": "pending",
+                 "clave_hash": hashlib.sha256(b"abcdefg").hexdigest()}
+    assert "abcdefg" not in json.dumps(p, default=str)
     payload["payment_gateway_names"] = ["shopify_payments"]
     assert shopify_client.pedido_desde_webhook(payload, "Pagar con CoDi") is None
 

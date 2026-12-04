@@ -8,7 +8,11 @@ Tipos de registro:
 Índice "PorEstado" (disperso): gsi_estado + gsi_vence, solo en pedidos con trabajo pendiente
 (cobro activo que puede vencer, o pago que falta marcar en Shopify).
 No se guardan nombre, correo, teléfono ni datos bancarios.
+El pedido guarda "clave_hash": SHA-256 del "key" de order_status_url de Shopify. Sin esa clave
+(parámetro "k" de la página) no se puede ver el pedido ni mandar cobros.
 """
+import hashlib
+import hmac
 import os
 import re
 import time
@@ -90,6 +94,7 @@ def guardar_pedido_nuevo(t, pedido: dict, ahora: int) -> bool:
         "monto": Decimal(pedido["monto"]).quantize(CENTAVO),
         "moneda": pedido["moneda"],
         "shopify_gid": pedido["shopify_gid"],
+        "clave_hash": pedido["clave_hash"],
         "estado": PENDIENTE,
         "cobros": 0,
         "creado": ahora,
@@ -107,6 +112,21 @@ def guardar_pedido_nuevo(t, pedido: dict, ahora: int) -> bool:
 
 def obtener_pedido(t, numero: str) -> dict | None:
     return t.get_item(Key={"pk": _pk(numero)}, ConsistentRead=True).get("Item")
+
+
+_HASH_VACIO = "0" * 64
+
+
+def clave_valida(pedido: dict | None, clave: str | None) -> bool:
+    """True si `clave` (el "key" de order_status_url) corresponde al pedido.
+
+    Compara SHA-256 en tiempo constante. Si el pedido no existe o no tiene clave_hash
+    también se hace la comparación (contra un hash vacío) y se regresa False.
+    """
+    guardado = str((pedido or {}).get("clave_hash") or "")
+    calculado = hashlib.sha256(str(clave or "").encode("utf-8")).hexdigest()
+    iguales = hmac.compare_digest(calculado.encode(), (guardado or _HASH_VACIO).encode())
+    return bool(pedido) and bool(clave) and bool(guardado) and iguales
 
 
 # --- Cobros (push / QR) ---

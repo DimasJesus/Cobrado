@@ -21,12 +21,14 @@ from tests.unit.fakes import FakeOpener, http_error, shopify_responder
 from tests.unit.test_pey_signature import headers_for
 
 PEY_KEY = __import__("signature").decode_secret(FAKE_PEY_SECRET)
+CLAVE = "4f9baf2b8ebd0f75ec73eb9bac6e4519"  # "key" de order_status_url (formato del ejemplo de shopify.dev)
 
 ORDEN = {
     "id": 5551234, "admin_graphql_api_id": "gid://shopify/Order/5551234", "order_number": 1001,
     "name": "#1001", "total_price": "0.01", "currency": "MXN", "financial_status": "pending",
     "payment_gateway_names": ["Pagar con CoDi"], "email": "ana.secreta@example.com",
     "customer": {"first_name": "Ana", "last_name": "Secreta"},
+    "order_status_url": f"https://tienda-prueba.myshopify.com/56174706753/orders/8be02e56/authenticate?key={CLAVE}",
 }
 
 
@@ -43,9 +45,11 @@ def evento_pey(payload: dict, key: bytes = PEY_KEY) -> dict:
     return {"body": cuerpo.decode(), "isBase64Encoded": False, "headers": headers_for(cuerpo, key=key)}
 
 
-def api(metodo: str, recurso: str, numero: str | None = None, body: dict | None = None) -> dict:
+def api(metodo: str, recurso: str, numero: str | None = None, body: dict | None = None,
+        k: str | None = CLAVE) -> dict:
     ev = {"httpMethod": metodo, "resource": recurso, "headers": {},
           "pathParameters": {"numero": numero} if numero is not None else None,
+          "queryStringParameters": {"k": k} if k is not None else None,
           "body": json.dumps(body) if body is not None else None}
     return pagina.handler(ev, None)
 
@@ -178,6 +182,66 @@ def test_pagina_html_dice_quien_cobra_y_tiene_csp(aws):
     assert "Cobra: <strong>Tienda Prueba</strong>" in r["body"]
     assert "{{" not in r["body"]
     assert "nonce-" in r["headers"]["Content-Security-Policy"]
+    # Sin formulario de número de pedido: el enlace con pedido y k viene en el correo.
+    assert "Abre el botón de pago que te llegó en tu correo de confirmación." in r["body"]
+    assert 'id="pedido"' not in r["body"]
+    assert 'params.get("k")' in r["body"] and '"?k=" + encodeURIComponent(clave)' in r["body"]
+
+
+# ---- Clave del pedido (parámetro k = "key" de order_status_url) ----
+
+RUTAS = [("GET", "/api/pedido/{numero}", None),
+         ("POST", "/api/pedido/{numero}/push", {"telefono": "5512345678"}),
+         ("POST", "/api/pedido/{numero}/qr", None)]
+
+
+def test_clave_correcta_permite_ver_y_cobrar(externos):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    r = api("GET", "/api/pedido/{numero}", "1001", k=CLAVE)
+    assert r["statusCode"] == 200 and json.loads(r["body"])["pedido"] == "1001"
+    assert api("POST", "/api/pedido/{numero}/qr", "1001", k=CLAVE)["statusCode"] == 200
+    assert len(externos["pey"].peticiones) == 1
+
+
+@pytest.mark.parametrize("metodo,recurso,body", RUTAS)
+@pytest.mark.parametrize("k", ["clave-incorrecta", CLAVE[:-1], CLAVE.upper(), CLAVE + "0"])
+def test_clave_incorrecta_404_igual_que_inexistente(externos, metodo, recurso, body, k):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    inexistente = api(metodo, recurso, "999", body, k=k)
+    r = api(metodo, recurso, "1001", body, k=k)
+    assert r["statusCode"] == 404 and inexistente["statusCode"] == 404
+    assert r["body"] == inexistente["body"]
+    assert externos["pey"].peticiones == []
+    assert pedidos.obtener_pedido(externos["tabla"], "1001")["cobros"] == 0
+
+
+@pytest.mark.parametrize("metodo,recurso,body", RUTAS)
+@pytest.mark.parametrize("k", [None, ""])
+def test_sin_clave_404_igual_que_inexistente(externos, metodo, recurso, body, k):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    r = api(metodo, recurso, "1001", body, k=k)
+    assert r["statusCode"] == 404
+    assert r["body"] == api(metodo, recurso, "999", body, k=CLAVE)["body"]
+    assert externos["pey"].peticiones == []
+
+
+def test_clave_se_revisa_antes_que_el_telefono(externos):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    # Teléfono inválido + clave incorrecta: 404 (no 400), para no revelar que el pedido existe.
+    assert api("POST", "/api/pedido/{numero}/push", "1001", {"telefono": "1"}, k="x")["statusCode"] == 404
+
+
+def test_clave_nunca_se_guarda_ni_se_loguea_en_claro(externos, capsys):
+    shopify_webhook.handler(evento_shopify(ORDEN), None)
+    api("GET", "/api/pedido/{numero}", "1001", k=CLAVE)
+    api("POST", "/api/pedido/{numero}/push", "1001", {"telefono": "5512345678"}, k=CLAVE)
+    api("GET", "/api/pedido/{numero}", "1001", k="otra-clave")
+    p = pedidos.obtener_pedido(externos["tabla"], "1001")
+    assert p["clave_hash"] == hashlib.sha256(CLAVE.encode()).hexdigest()
+    todo = json.dumps(externos["tabla"].scan()["Items"], default=str)
+    assert CLAVE not in todo
+    salida = capsys.readouterr().out
+    assert CLAVE not in salida and "otra-clave" not in salida
 
 
 # ---- Webhook de Shopify ----
@@ -191,6 +255,24 @@ def test_shopify_hmac_invalido_401_y_no_guarda(aws):
 def test_shopify_body_base64_se_decodifica_antes_de_verificar(aws):
     assert shopify_webhook.handler(evento_shopify(ORDEN, base64_body=True), None)["statusCode"] == 200
     assert pedidos.obtener_pedido(aws, "1001")["estado"] == "pendiente"
+
+
+@pytest.mark.parametrize("cambio", [
+    {"order_status_url": None},
+    {"order_status_url": ""},
+    {"order_status_url": "https://tienda-prueba.myshopify.com/1/orders/abc/authenticate"},
+    {"order_status_url": "https://tienda-prueba.myshopify.com/1/orders/abc/authenticate?key="},
+])
+def test_shopify_webhook_sin_key_en_order_status_url_se_ignora(aws, capsys, cambio):
+    orden = {k: v for k, v in ORDEN.items() if k != "order_status_url"}
+    if cambio["order_status_url"] is not None:
+        orden.update(cambio)
+    r = shopify_webhook.handler(evento_shopify(orden), None)
+    assert r["statusCode"] == 200 and json.loads(r["body"])["ok"]
+    assert pedidos.obtener_pedido(aws, "1001") is None
+    salida = capsys.readouterr().out
+    assert "order_status_url sin key" in salida
+    assert "ana.secreta" not in salida and "Secreta" not in salida
 
 
 def test_shopify_ignora_otros_metodos_de_pago_y_reintentos(aws):

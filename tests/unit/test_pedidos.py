@@ -1,4 +1,5 @@
 """Pruebas de la lógica de pedidos en DynamoDB (simulada con moto)."""
+import hashlib
 from decimal import Decimal
 
 import pytest
@@ -6,11 +7,13 @@ import pytest
 import pedidos
 
 AHORA = 1_800_000_000
+CLAVE_HASH = hashlib.sha256(b"clave-secreta").hexdigest()
 
 
 def nuevo(t, numero="1001", monto="199.90"):
     assert pedidos.guardar_pedido_nuevo(t, {"numero": numero, "monto": Decimal(monto), "moneda": "MXN",
-                                            "shopify_gid": f"gid://shopify/Order/{numero}"}, AHORA)
+                                            "shopify_gid": f"gid://shopify/Order/{numero}",
+                                            "clave_hash": CLAVE_HASH}, AHORA)
 
 
 def pago(tx="01TX", monto="199.90", tipo="pn"):
@@ -29,8 +32,21 @@ def test_normalizar_pedido(entrada, esperado):
 def test_guardar_pedido_es_idempotente(aws):
     nuevo(aws)
     assert not pedidos.guardar_pedido_nuevo(aws, {"numero": "1001", "monto": Decimal("1"), "moneda": "MXN",
-                                                  "shopify_gid": "x"}, AHORA)
+                                                  "shopify_gid": "x", "clave_hash": "y"}, AHORA)
     assert pedidos.obtener_pedido(aws, "1001")["monto"] == Decimal("199.90")
+
+
+def test_clave_valida(aws):
+    nuevo(aws)
+    p = pedidos.obtener_pedido(aws, "1001")
+    assert p["clave_hash"] == CLAVE_HASH
+    assert pedidos.clave_valida(p, "clave-secreta")
+    for mala in ("clave-secretA", "clave-secret", "", None, CLAVE_HASH):
+        assert not pedidos.clave_valida(p, mala)
+    assert not pedidos.clave_valida(None, "clave-secreta")
+    assert not pedidos.clave_valida({**p, "clave_hash": ""}, "clave-secreta")
+    sin_hash = {k: v for k, v in p.items() if k != "clave_hash"}
+    assert not pedidos.clave_valida(sin_hash, "clave-secreta")
 
 
 def test_un_solo_cobro_activo_y_limite(aws):

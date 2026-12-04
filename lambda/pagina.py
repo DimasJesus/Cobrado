@@ -1,9 +1,13 @@
 """Lambda de la página de pago y su pequeña API (todo en español).
 
 GET  /  y  /pagar                    -> página HTML (móvil primero, sin frameworks)
-GET  /api/pedido/{numero}            -> estado del pedido (la página lo consulta cada 3 s)
-POST /api/pedido/{numero}/push       -> {"telefono": "5512345678"}: cobro CoDi al celular
-POST /api/pedido/{numero}/qr         -> QR CoDi con vigencia (para pagar desde computadora)
+GET  /api/pedido/{numero}?k=...      -> estado del pedido (la página lo consulta cada 3 s)
+POST /api/pedido/{numero}/push?k=... -> {"telefono": "5512345678"}: cobro CoDi al celular
+POST /api/pedido/{numero}/qr?k=...   -> QR CoDi con vigencia (para pagar desde computadora)
+
+"k" es el parámetro "key" de order_status_url de Shopify (llega en el botón del correo de
+confirmación). Sin k, o con k incorrecta, la respuesta es la misma 404 que para un pedido
+inexistente: saber el número de pedido no basta. k nunca se loguea.
 
 El monto SIEMPRE sale del pedido guardado (total de Shopify); se ignora cualquier monto
 que mande el navegador. Solo se muestran número de pedido, monto, estado y QR.
@@ -67,10 +71,25 @@ def _cuerpo_json(event) -> dict:
         return {}
 
 
-def _estado(numero: str) -> dict:
+NO_ENCONTRADO = "No encontramos ese pedido. Revisa el número."
+
+
+def _no_encontrado() -> dict:
+    return json_resp(404, {"error": NO_ENCONTRADO})
+
+
+def _clave(event) -> str | None:
+    """Parámetro de consulta "k". No se loguea nunca."""
+    return (event.get("queryStringParameters") or {}).get("k") or None
+
+
+def _pedido_autorizado(numero: str, clave: str | None) -> dict | None:
+    """El pedido si existe Y la clave coincide; si no, None (sin distinguir el motivo)."""
     p = pedidos.obtener_pedido(pedidos.tabla(), numero)
-    if p is None:
-        return json_resp(404, {"error": "No encontramos ese pedido. Revisa el número."})
+    return p if pedidos.clave_valida(p, clave) else None
+
+
+def _estado(p: dict) -> dict:
     return json_resp(200, pedidos.vista_publica(p, pedidos.ahora(), _max_cobros()))
 
 
@@ -81,12 +100,13 @@ def _cobrar(numero: str, tipo: str, telefono: str | None) -> dict:
     try:
         p = pedidos.reservar_cobro(t, numero, tipo, ahora, vigencia, _max_cobros())
     except pedidos.CobroNoPermitido as e:
-        status = 404 if e.codigo == "no_existe" else 409
+        if e.codigo == "no_existe":
+            return _no_encontrado()
         cuerpo = {"error": str(e), "codigo": e.codigo}
         actual = pedidos.obtener_pedido(t, numero)
         if actual:
             cuerpo["pedido"] = pedidos.vista_publica(actual, ahora, _max_cobros())
-        return json_resp(status, cuerpo)
+        return json_resp(409, cuerpo)
 
     metadata = {"pedido": numero, "origen": "cobraya"}
     try:
@@ -129,8 +149,17 @@ def handler(event, context):
     if numero is None:
         return json_resp(400, {"error": "Escribe tu número de pedido (solo números, p. ej. 1001)."})
 
+    rutas = {("GET", "/api/pedido/{numero}"), ("POST", "/api/pedido/{numero}/push"),
+             ("POST", "/api/pedido/{numero}/qr")}
+    if (metodo, recurso) not in rutas:
+        return json_resp(405, {"error": "método no permitido"})
+    # La clave se revisa antes que cualquier otra cosa (incluido el teléfono).
+    p = _pedido_autorizado(numero, _clave(event))
+    if p is None:
+        return _no_encontrado()
+
     if metodo == "GET" and recurso == "/api/pedido/{numero}":
-        return _estado(numero)
+        return _estado(p)
     if metodo == "POST" and recurso == "/api/pedido/{numero}/push":
         telefono = re.sub(r"\D", "", str(_cuerpo_json(event).get("telefono") or ""))
         if not pey_client.telefono_valido(telefono):

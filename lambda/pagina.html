@@ -34,10 +34,8 @@
   <h1>Pagar con CoDi</h1>
   <p class="quien">Cobra: <strong>{{COMERCIO}}</strong></p>
 
-  <section class="tarjeta" id="buscar">
-    <label for="pedido">Número de pedido</label>
-    <input id="pedido" inputmode="numeric" autocomplete="off" placeholder="Ej. 1001">
-    <button id="btnBuscar" type="button">Continuar</button>
+  <section class="tarjeta" id="buscar" hidden>
+    <p id="sinClave" hidden>Abre el botón de pago que te llegó en tu correo de confirmación.</p>
     <p class="error" id="errBuscar" hidden></p>
   </section>
 
@@ -86,11 +84,12 @@
   var MAX = {{MAX_COBROS}};
   var base = location.pathname.replace(/\/pagar\/?$/, "/").replace(/\/?$/, "/");
   var $ = function (id) { return document.getElementById(id); };
-  var numero = null, timer = null, cuenta = null, restante = 0;
+  var params = new URLSearchParams(location.search);
+  var numero = null, clave = params.get("k") || "", timer = null, cuenta = null, restante = 0;
 
   function limpiar(t) { return String(t || "").trim().replace(/^#+/, ""); }
   function api(ruta, opciones) {
-    return fetch(base + "api/pedido/" + encodeURIComponent(numero) + ruta, opciones)
+    return fetch(base + "api/pedido/" + encodeURIComponent(numero) + ruta + "?k=" + encodeURIComponent(clave), opciones)
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); });
   }
   function mostrarError(id, msg) { $(id).textContent = msg || ""; $(id).hidden = !msg; }
@@ -130,17 +129,9 @@
   function consultar() {
     return api("", { cache: "no-store" }).then(function (r) {
       if (r.ok) pintar(r.d);
-      else { mostrarError("errBuscar", r.d.error); $("detalle").hidden = true; }
+      else { $("buscar").hidden = false; mostrarError("errBuscar", r.d.error); $("detalle").hidden = true; }
       return r;
     }).catch(function () {});
-  }
-
-  function buscar() {
-    numero = limpiar($("pedido").value);
-    mostrarError("errBuscar", "");
-    if (!/^[0-9]{1,12}$/.test(numero)) { mostrarError("errBuscar", "Escribe tu número de pedido (solo números)."); return; }
-    $("btnBuscar").disabled = true;
-    consultar().then(function () { $("btnBuscar").disabled = false; });
   }
 
   function cobrar(ruta, datos) {
@@ -155,8 +146,6 @@
       .then(function () { $("btnPush").disabled = false; $("btnQr").disabled = false; });
   }
 
-  $("btnBuscar").addEventListener("click", buscar);
-  $("pedido").addEventListener("keydown", function (e) { if (e.key === "Enter") buscar(); });
   $("btnPush").addEventListener("click", function () {
     var tel = $("tel").value.replace(/\D/g, "");
     if (tel.length !== 10) { mostrarError("errCobro", "Escribe tu celular a 10 dígitos."); return; }
@@ -164,8 +153,10 @@
   });
   $("btnQr").addEventListener("click", function () { cobrar("/qr"); });
 
-  var inicial = new URLSearchParams(location.search).get("pedido");
-  if (inicial) { $("pedido").value = limpiar(inicial); buscar(); }
+  // Sin pedido o sin k no hay nada que consultar: el enlace correcto viene en el correo.
+  numero = limpiar(params.get("pedido"));
+  if (!clave || !/^[0-9]{1,12}$/.test(numero)) { $("buscar").hidden = false; $("sinClave").hidden = false; }
+  else consultar();
 })();
 </script>
 </body>

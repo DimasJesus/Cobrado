@@ -58,6 +58,11 @@ el cliente ya pagó, márcalo a mano en Shopify).
 ### Seguridad y reglas que ya cumple
 
 - **El monto sale del pedido guardado** (el total que mandó Shopify), nunca del navegador.
+- **Saber el número de pedido no basta.** La página y su API exigen la clave `k`, que es el parámetro `key`
+  de `order_status_url` de Shopify (llega solo en el botón del correo de confirmación). En DynamoDB se guarda
+  únicamente su SHA-256 (`clave_hash`) y se compara en tiempo constante. Sin `k` o con `k` incorrecta la API
+  responde la misma 404 que para un pedido inexistente. La clave nunca se loguea. Si un webhook
+  `orders/create` no trae `key` en `order_status_url`, el pedido se ignora.
 - **Máximo 5 cobros por pedido** (push + QR) y **solo un cobro activo a la vez**; además, API Gateway limita
   la creación de cobros (2 por segundo, ráfaga de 5).
 - El QR **siempre tiene vigencia** (10 min). Con vigencia 0 un QR de pey no vence y se puede pagar varias veces.
@@ -150,7 +155,7 @@ Puedes desplegar antes de tener el secreto del webhook de pey; mientras falte, e
    si usaste otro nombre para el método de pago manual, ese también:
 
 ```json
-"cobraya:comercio_nombre": "Mi Tienda",
+"cobraya:comercio_nombre": "CobraYa Demo",
 "cobraya:codi_gateway_name": "Pagar con CoDi",
 ```
 
@@ -187,14 +192,14 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
 3. **Método de pago manual:** en el admin de la tienda → *Configuración → Pagos → Métodos de pago manuales →
    Crear método de pago personalizado*.
    - Nombre (debe coincidir con `cobraya:codi_gateway_name`): **`Pagar con CoDi`**
-   - Instrucciones de pago (texto fijo; el cliente escribe su número de pedido en la página):
+   - Instrucciones de pago (texto fijo; el enlace de pago va en el correo, paso 5):
 
      ```
-     Paga con CoDi desde tu celular: entra a https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar
-     y escribe tu número de pedido. Te llegará la solicitud de cobro de "Mi Tienda" a la app de tu banco.
+     Paga con CoDi desde tu celular: abre el botón "Pagar ahora con CoDi" de tu correo de confirmación.
+     Te llegará la solicitud de cobro de "CobraYa Demo" a la app de tu banco.
      Tu pedido quedará pendiente hasta que recibamos el pago.
      ```
-     (usa tu `PaginaPagoUrl`). Los pedidos con este método se crean como *Pendientes*.
+     Los pedidos con este método se crean como *Pendientes*.
 4. **Webhook `orders/create`:** se registra con la mutación GraphQL `webhookSubscriptionCreate`
    (topic `ORDERS_CREATE`). Así queda firmado con el client secret de tu app. Con los parámetros ya en SSM y el
    stack desplegado, corre **una vez**:
@@ -205,9 +210,10 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
    (usa tu `ShopifyWebhookUrl`). Debe imprimir `Webhook registrado: gid://shopify/WebhookSubscription/...`.
    No crees el webhook desde *Configuración → Notificaciones → Webhooks* del admin: esos se firman con otra
    llave y CobraYa los rechazaría con 401.
-5. **Correo de confirmación (opcional, recomendado):** *Configuración → Notificaciones → Confirmación de pedido →
-   Editar código*, y pega esto donde quieras que aparezca el botón (cambia la URL por tu `PaginaPagoUrl`).
-   A nivel pedido no hay una variable con el método de pago, así que se revisan las transacciones:
+5. **Correo de confirmación (obligatorio: es el único enlace de pago):** *Configuración → Notificaciones →
+   Confirmación de pedido → Editar código*, y pega esto donde quieras que aparezca el botón (cambia la URL por
+   tu `PaginaPagoUrl`). A nivel pedido no hay una variable con el método de pago, así que se revisan las
+   transacciones:
 
    ```liquid
    {% assign pago_codi = false %}
@@ -218,10 +224,15 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
    {% endfor %}
    {% if pago_codi %}
      <p>Tu pedido #{{ order_number }} está pendiente de pago ({{ total_price | money }}).</p>
-     <p><a href="https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar?pedido={{ order_number }}">Pagar ahora con CoDi</a></p>
+     {% assign clave_pago = order_status_url | split: "key=" | last | split: "&" | first %}
+     <p><a href="https://xxxx.execute-api.us-east-2.amazonaws.com/prod/pagar?pedido={{ order_number }}&k={{ clave_pago | url_encode }}">Pagar ahora con CoDi</a></p>
    {% endif %}
    ```
-   El enlace abre la página con el número de pedido ya escrito. Si en tu prueba el bloque no aparece,
+   El enlace lleva el número de pedido (`pedido`) y la clave (`k`): el parámetro `key` de
+   `order_status_url`, el mismo que llega en el webhook `orders/create`. Sin `k` la página solo dice
+   *"Abre el botón de pago que te llegó en tu correo de confirmación."* y la API responde 404 (no hay
+   formulario para escribir el número de pedido). No compartas ese enlace: quien lo tenga puede ver el
+   pedido y pedir cobros (que siempre van por el monto del pedido). Si en tu prueba el bloque no aparece,
    quita el `{% if pago_codi %}`/`{% endif %}` o cambia la condición por
    `{% if unique_gateways contains "Pagar con CoDi" %}`.
 
@@ -236,8 +247,13 @@ Fuentes de Shopify usadas (consultadas en diciembre 2026):
   https://shopify.dev/docs/api/admin-graphql/latest/mutations/webhookSubscriptionCreate
 - HMAC de webhooks (`X-Shopify-Hmac-SHA256`, cuerpo crudo, client secret):
   https://shopify.dev/docs/apps/build/webhooks/subscribe/https
-- Variables de notificaciones (`order_number`, `transactions`, `total_price`):
-  https://help.shopify.com/en/manual/orders/notifications/email-variables
+- Variables de notificaciones (`order_number`, `transactions`, `total_price`, `order_status_url`; todas
+  disponibles en cualquier plantilla de notificación):
+  https://help.shopify.com/en/manual/fulfillment/setup/notifications/email-variables
+- `order_status_url` en el payload de `orders/create`, con parámetro `key`
+  (`.../orders/123456abcd/authenticate?key=abcdefg`): https://shopify.dev/docs/api/webhooks/latest
+- `order.order_status_url` en Liquid ("The URL for the Order status page for the order."):
+  https://shopify.dev/docs/api/liquid/objects/order
 
 Para cambiar la versión de la API: `SHOPIFY_API_VERSION` en `cobraya/cobraya_stack.py`.
 
@@ -258,7 +274,8 @@ Para cambiar la versión de la API: `SHOPIFY_API_VERSION` en `cobraya/cobraya_st
    (o deja el envío gratis), para que el total sea exactamente $0.01. La tienda debe estar en **MXN**
    (CobraYa ignora pedidos en otra moneda).
 2. Compra ese producto y elige **"Pagar con CoDi"**. En el admin el pedido queda *Pendiente*.
-3. Abre tu `PaginaPagoUrl` en el celular, escribe el número de pedido (con o sin `#`) → debe mostrar `$0.01 MXN`.
+3. Abre en el celular el botón **"Pagar ahora con CoDi"** del correo de confirmación → debe mostrar `$0.01 MXN`.
+   Prueba también abrir `PaginaPagoUrl` sin `&k=...` (o con otra `k`): no debe mostrar el pedido.
 4. Escribe tu celular (el que tienes registrado en CoDi en tu app bancaria) → *Enviar cobro a mi celular*.
 5. Acepta el cobro en tu app bancaria. En unos segundos la página cambia a **"Pago recibido"** y en Shopify
    el pedido pasa a **Pagado**.
