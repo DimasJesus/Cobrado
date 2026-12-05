@@ -13,3 +13,16 @@ cdk-outputs.json
 
 # Node (CLI de CDK si se instala local)
 node_modules
+
+# Secretos y variables locales (nunca subirlos)
+.env
+.env.*
+*.pem
+*.key
+
+# Contexto de CDK (puede traer el número de cuenta de AWS)
+cdk.context.json
+
+# Archivos de pruebas manuales (QR, capturas)
+qr_prueba.png
+qr_*.png
