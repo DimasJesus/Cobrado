@@ -4,106 +4,253 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#FAFAF7">
 <title>Pagar con CoDi · {{COMERCIO}}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;display=swap">
 <style nonce="{{NONCE}}">
-  :root { --tinta:#17202a; --suave:#5d6d7e; --linea:#d5dbe1; --fondo:#f5f7f9; --marca:#0b6e4f; --error:#b03a2e; }
+  :root {
+    --azul:#1F3FBF; --azul-hover:#16308F; --azul-suave:#EAF0FF;
+    --tinta:#0E1B2C; --texto:#3D4756; --apagado:#5A6472;
+    --papel:#FAFAF7; --borde:#E6E4DD; --borde-suave:#EEEDE8;
+    --verde:#137A4B; --verde-suave:#E9F5EE;
+    --aviso:#8A5A00; --aviso-suave:#FFF3D6;
+    --error:#B42318;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--tinta); background:var(--fondo); }
-  main { max-width:440px; margin:0 auto; padding:20px 16px 40px; }
-  h1 { font-size:1.35rem; margin:0 0 4px; }
-  .quien { color:var(--suave); margin:0 0 18px; }
-  .tarjeta { background:#fff; border:1px solid var(--linea); border-radius:12px; padding:16px; margin-bottom:14px; }
-  label { display:block; font-weight:600; margin-bottom:6px; }
-  input { width:100%; font-size:1.15rem; padding:12px; border:1px solid var(--linea); border-radius:8px; }
-  button { width:100%; font-size:1.05rem; font-weight:600; padding:13px; margin-top:10px; border-radius:8px; border:0; background:var(--marca); color:#fff; cursor:pointer; }
-  button.secundario { background:#fff; color:var(--marca); border:1px solid var(--marca); }
-  button:disabled { opacity:.55; cursor:default; }
-  .monto { font-size:2rem; font-weight:700; margin:4px 0; }
-  .fila { display:flex; justify-content:space-between; color:var(--suave); }
-  .estado { font-weight:700; }
-  .aviso { font-size:.92rem; color:var(--suave); }
-  .error { color:var(--error); font-weight:600; }
-  .ok { text-align:center; }
-  .ok .marca { width:64px; height:64px; margin:0 auto 8px; border-radius:50%; background:var(--marca); color:#fff; font-size:2.2rem; line-height:64px; }
-  #qr img { display:block; width:100%; max-width:280px; margin:8px auto; image-rendering:pixelated; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; min-height:100vh; background:var(--papel); color:var(--tinta);
+         font:400 17px/1.5 "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pagina { max-width:420px; margin:0 auto; padding:16px 12px 32px; }
+  .tarjeta { background:#fff; border:1px solid var(--borde); border-radius:20px; padding:20px 20px 16px; }
+
+  /* Encabezado: quién cobra y qué pedido */
+  .encabezado { display:flex; justify-content:space-between; align-items:baseline; gap:12px;
+                padding-bottom:14px; margin-bottom:24px; border-bottom:1px solid var(--borde-suave); }
+  .encabezado strong { font-weight:700; overflow-wrap:anywhere; }
+  .encabezado span { color:var(--apagado); white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+  /* Vistas */
+  .icono { width:56px; height:56px; border-radius:16px; display:flex; align-items:center; justify-content:center; margin-bottom:16px; }
+  .icono svg { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .icono.azul { background:var(--azul-suave); color:var(--azul); }
+  .icono.ambar { background:var(--aviso-suave); color:var(--aviso); }
+  .icono.verde { background:var(--verde); color:#fff; border-radius:50%; width:64px; height:64px; }
+  .icono.verde svg { width:32px; height:32px; stroke-width:2.6; }
+  h1 { font-size:32px; line-height:1.15; font-weight:700; letter-spacing:-0.02em; margin:0 0 8px; }
+  .lead { color:var(--texto); margin:0 0 20px; }
+  .nota { color:var(--apagado); font-size:15px; margin:12px 0 0; }
+
+  .caja { border:1px solid var(--borde-suave); border-radius:14px; padding:14px 16px; margin:0 0 20px; background:#fff; }
+  .boton + .caja { margin-top:16px; }
+  .caja.verde { background:var(--verde-suave); border-color:transparent; }
+  .caja .etiqueta { color:var(--apagado); font-size:15px; margin:0 0 2px; }
+  .caja .etiqueta strong { color:var(--tinta); font-weight:600; }
+  .monto { font-size:34px; font-weight:700; letter-spacing:-0.02em; line-height:1.2; margin:0;
+           font-variant-numeric:tabular-nums; }
+  .monto small { font-size:17px; font-weight:600; color:var(--apagado); letter-spacing:0; margin-left:6px; }
+  .filas { margin:0; }
+  .filas div { display:flex; justify-content:space-between; gap:12px; padding:6px 0; }
+  .filas dt { color:var(--texto); }
+  .filas dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+
+  .pasos { margin:0 0 20px; padding:0; list-style:none; counter-reset:paso; }
+  .pasos li { counter-increment:paso; display:flex; gap:12px; align-items:flex-start; padding:6px 0; color:var(--texto); }
+  .pasos li::before { content:counter(paso); flex:none; width:28px; height:28px; border-radius:50%;
+                      border:1.5px solid var(--borde); color:var(--tinta); font-weight:600; font-size:15px;
+                      display:flex; align-items:center; justify-content:center; }
+  .pasos strong { color:var(--tinta); font-weight:600; }
+
+  .espera { margin:0 0 16px; }
+  .espera p { display:flex; justify-content:space-between; margin:0 0 8px; color:var(--texto); font-weight:500; }
+  .espera span { font-variant-numeric:tabular-nums; color:var(--tinta); }
+  .barra { height:4px; border-radius:2px; background:var(--borde-suave); overflow:hidden; }
+  .barra i { display:block; height:100%; width:100%; background:var(--azul); transform-origin:left center;
+             transition:transform 1s linear; }
+
+  /* Botones y enlaces (el azul solo vive aquí y en el logo) */
+  .boton { display:flex; align-items:center; justify-content:center; width:100%; height:56px; padding:0 20px;
+           border:0; border-radius:14px; background:var(--azul); color:#fff; font:inherit; font-weight:600;
+           font-size:17px; white-space:nowrap; cursor:pointer; transition:background-color .15s ease; }
+  .boton:hover { background:var(--azul-hover); }
+  .boton:disabled { opacity:.5; cursor:default; }
+  .enlace { display:block; width:100%; margin:12px 0 0; padding:10px 4px; border:0; background:none;
+            color:var(--azul); font:inherit; font-weight:600; text-align:center; cursor:pointer;
+            text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1.5px; }
+  .enlace:hover { color:var(--azul-hover); }
+  .enlace:disabled { opacity:.5; cursor:default; }
+  :focus { outline:none; }
+  :focus-visible { outline:3px solid var(--azul); outline-offset:3px; border-radius:6px; }
+  .boton:focus-visible { border-radius:14px; }
+
   /* Celular: prefijo fijo "+52" dentro de la misma caja que el número */
-  .tel-etiqueta { font-size:1.15rem; }
+  .tel-etiqueta { display:block; font-weight:600; margin:0 0 8px; }
   .telcaja { display:flex; align-items:stretch; width:100%; min-height:60px; background:#fff;
-             border:2px solid var(--suave); border-radius:10px; overflow:hidden; }
-  .telcaja:focus-within { border-color:var(--marca); box-shadow:0 0 0 3px rgba(11,110,79,.25); }
+             border:1.5px solid var(--apagado); border-radius:14px; overflow:hidden; }
+  .telcaja:focus-within { border-color:var(--azul); box-shadow:0 0 0 3px var(--azul-suave); }
   .telcaja.mal { border-color:var(--error); }
-  .prefijo { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:1.35rem; font-weight:600;
-             background:var(--fondo); border-right:2px solid var(--linea); white-space:nowrap;
-             user-select:none; -webkit-user-select:none; }
-  .telcaja input { flex:1; min-width:0; border:0; border-radius:0; outline:none; padding:12px;
-                   font-size:1.6rem; letter-spacing:.04em; font-variant-numeric:tabular-nums; }
-  .ayuda { font-size:1rem; color:var(--suave); margin:6px 0 0; }
-  #errCobro { font-size:1.1rem; }
+  .prefijo { display:flex; align-items:center; padding:0 14px; font-size:clamp(19px, 5.6vw, 22px); font-weight:600;
+             color:var(--tinta); background:var(--papel); border-right:1.5px solid var(--borde);
+             white-space:nowrap; user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums; }
+  .telcaja input { flex:1; min-width:0; border:0; border-radius:0; outline:none; padding:12px 14px; background:#fff;
+                   color:var(--tinta); font:inherit; font-size:clamp(20px, 6.2vw, 24px); font-weight:500; letter-spacing:.02em;
+                   font-variant-numeric:tabular-nums; }
+  .telcaja input::placeholder { color:var(--apagado); opacity:.7; }
+  .ayuda { font-size:15px; color:var(--apagado); margin:8px 0 20px; }
+
+  .qr-marco { background:#fff; border:1px solid var(--borde); border-radius:16px; padding:14px; margin:0 auto 20px; max-width:280px; }
+  .qr-marco img { display:block; width:100%; aspect-ratio:1; image-rendering:pixelated; }
+
+  .error { display:flex; gap:10px; align-items:flex-start; margin:0 0 16px; color:var(--error); font-weight:600; }
+  .error::before { content:""; flex:none; width:6px; align-self:stretch; border-radius:3px; background:var(--error); }
+
+  /* Pie: quién procesa el cobro */
+  .pie { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 6px; margin:28px 0 0;
+         padding-top:14px; border-top:1px solid var(--borde-suave); color:var(--apagado); font-size:13px; text-align:center; }
+  .pie strong { color:var(--tinta); font-weight:700; letter-spacing:-0.035em; }
+  .logo { display:inline-flex; align-items:center; gap:5px; }
+  .logo svg { width:16px; height:16px; }
+
   [hidden] { display:none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>Pagar con CoDi</h1>
-  <p class="quien">Cobra: <strong>{{COMERCIO}}</strong></p>
+<div class="pagina">
+<main class="tarjeta">
+  <header class="encabezado">
+    <strong>{{COMERCIO}}</strong>
+    <span id="hPedido"></span>
+  </header>
 
-  <section class="tarjeta" id="buscar" hidden>
-    <p id="sinClave" hidden>Abre el botón de pago que te llegó en tu correo de confirmación.</p>
-    <p class="error" id="errBuscar" hidden></p>
+  <section id="vCargando" aria-live="polite">
+    <p class="lead">Cargando tu pedido…</p>
   </section>
 
-  <section id="detalle" hidden>
-    <div class="tarjeta">
-      <div class="fila"><span>Pedido</span><span id="dPedido"></span></div>
-      <div class="monto" id="dMonto"></div>
-      <div class="fila"><span>Estado</span><span class="estado" id="dEstado"></span></div>
-    </div>
-
-    <div class="tarjeta" id="cobrar" hidden>
-      <p class="aviso"><strong>{{COMERCIO}}</strong> te enviará una solicitud de cobro CoDi por
-        <strong id="dMonto2"></strong> a tu app bancaria. Antes de aceptar, revisa que el comercio y
-        el monto coincidan. El cobro se procesa con pey a través de CoDi (Banco de México).</p>
-      <label for="tel" class="tel-etiqueta">Tu número de celular</label>
-      <div class="telcaja" id="telCaja">
-        <span class="prefijo" aria-hidden="true">🇲🇽 +52</span>
-        <input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="442 123 4567"
-               aria-describedby="telAyuda" spellcheck="false">
-      </div>
-      <p class="ayuda" id="telAyuda">México (+52). El que tienes registrado en CoDi en tu app bancaria.</p>
-      <button id="btnPush" type="button">Enviar cobro a mi celular</button>
-      <button id="btnQr" class="secundario" type="button">¿Estás en computadora? Generar código QR</button>
-      <p class="aviso" id="dIntentos"></p>
-      <p class="error" id="errCobro" hidden></p>
-    </div>
-
-    <div class="tarjeta" id="esperando" hidden>
-      <p id="txtEsperando"></p>
-      <div id="qr" hidden>
-        <p class="aviso">Escanea este QR con la app de tu banco (menú CoDi). Cobra <strong>{{COMERCIO}}</strong> por <strong id="dMonto3"></strong>.</p>
-        <img id="qrImg" alt="Código QR CoDi">
-      </div>
-      <p class="aviso">Tiempo restante: <span id="dRestante"></span>. Esta página se actualiza sola.</p>
-    </div>
-
-    <div class="tarjeta ok" id="pagado" hidden>
-      <div class="marca">&#10003;</div>
-      <h2>Pago recibido</h2>
-      <p>Gracias. {{COMERCIO}} ya recibió tu pago y procesará tu pedido.</p>
-    </div>
-
-    <div class="tarjeta" id="revisando" hidden>
-      <p>Recibimos un pago para este pedido y lo estamos revisando. La tienda se pondrá en contacto contigo.</p>
-    </div>
+  <!-- Sin pedido, sin clave o pedido no encontrado -->
+  <section id="buscar" hidden>
+    <div class="icono ambar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg></div>
+    <h1>No pudimos abrir tu pedido</h1>
+    <p class="lead" id="sinClave" hidden>Abre el botón de pago que te llegó en tu correo de confirmación.</p>
+    <p class="lead" id="errBuscar" hidden></p>
   </section>
+
+  <!-- 1. Cobro enviado al celular: esperando el pago -->
+  <section id="vEsperando" hidden>
+    <div class="icono azul" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18h3"/></svg></div>
+    <h1>Revisa tu celular</h1>
+    <p class="lead">Te enviamos una solicitud de cobro a la app de tu banco. Ábrela y acéptala.</p>
+    <div class="caja">
+      <p class="etiqueta">Te cobra <strong>{{COMERCIO}}</strong></p>
+      <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
+    </div>
+    <ol class="pasos">
+      <li>Abre la notificación de tu banco</li>
+      <li><span>Revisa que diga <strong>{{COMERCIO}}</strong> y <strong class="jsMonto"></strong></span></li>
+      <li>Acéptala y listo</li>
+    </ol>
+    <div class="espera" aria-live="off">
+      <p>Esperando tu pago… <span class="jsRestante"></span></p>
+      <div class="barra"><i class="jsBarra"></i></div>
+    </div>
+    <button id="lnkOtro" class="enlace" type="button">¿No te llegó? Enviar a otro número</button>
+  </section>
+
+  <!-- 2. Enviar (a otro) número -->
+  <section id="cobrar" hidden>
+    <h1>¿A qué número te lo enviamos?</h1>
+    <p class="lead">Usa el celular que tienes registrado en la app de tu banco.</p>
+    <label for="tel" class="tel-etiqueta">Tu número de celular</label>
+    <div class="telcaja" id="telCaja">
+      <span class="prefijo" aria-hidden="true">+52</span>
+      <input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="442 123 4567"
+             aria-describedby="telAyuda" spellcheck="false">
+    </div>
+    <p class="ayuda" id="telAyuda">10 dígitos, como lo das en cualquier lugar.</p>
+    <button id="btnPush" class="boton accion" type="button">Enviar solicitud de cobro</button>
+    <div class="caja" id="totalNumero">
+      <p class="etiqueta">Total del pedido · Te cobra <strong>{{COMERCIO}}</strong></p>
+      <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
+    </div>
+    <p class="nota jsIntentos" hidden></p>
+    <button id="btnQr" class="enlace accion" type="button">¿Estás en computadora? Paga con código QR</button>
+  </section>
+
+  <!-- 3. Código QR -->
+  <section id="vQr" hidden>
+    <h1>Escanea con la app de tu banco</h1>
+    <p class="lead">Busca la opción CoDi o “Pagar con QR”.</p>
+    <div class="qr-marco"><img id="qrImg" alt="Código QR CoDi para pagar este pedido"></div>
+    <div class="caja">
+      <p class="etiqueta">Te cobra <strong>{{COMERCIO}}</strong></p>
+      <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
+    </div>
+    <div class="espera" aria-live="off">
+      <p>Esperando tu pago… <span class="jsRestante"></span></p>
+      <div class="barra"><i class="jsBarra"></i></div>
+    </div>
+    <button id="lnkCelular" class="enlace" type="button">Prefiero que me llegue al celular</button>
+  </section>
+
+  <!-- 4. Pagado -->
+  <section id="pagado" hidden>
+    <div class="icono verde" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1>¡Pago recibido!</h1>
+    <p class="lead">{{COMERCIO}} ya tiene tu pago. Te avisarán cuando tu pedido vaya en camino.</p>
+    <div class="caja verde">
+      <dl class="filas">
+        <div><dt>Pedido</dt><dd class="jsPedido"></dd></div>
+        <div><dt>Pagaste</dt><dd><span class="jsMonto"></span> MXN</dd></div>
+      </dl>
+    </div>
+    <p class="nota">Ya puedes cerrar esta página.</p>
+  </section>
+
+  <!-- 5. Vencido -->
+  <section id="vVencido" hidden>
+    <div class="icono ambar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+    <h1>La solicitud venció</h1>
+    <p class="lead">No te preocupes: no se te cobró nada. Puedes pedir una nueva en un toque.</p>
+    <div class="caja">
+      <p class="etiqueta">Total del pedido · Te cobra <strong>{{COMERCIO}}</strong></p>
+      <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
+    </div>
+    <button id="btnNueva" class="boton accion" type="button">Enviar nueva solicitud</button>
+    <button id="lnkOtroVencido" class="enlace" type="button">Usar otro número</button>
+    <p class="nota jsIntentos" hidden></p>
+  </section>
+
+  <!-- Pago con monto distinto: lo revisa la tienda -->
+  <section id="revisando" hidden>
+    <div class="icono ambar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
+    <h1>Estamos revisando tu pago</h1>
+    <p class="lead">Recibimos un pago para este pedido y lo estamos revisando. {{COMERCIO}} se pondrá en contacto contigo.</p>
+  </section>
+
+  <p class="error" id="errCobro" role="alert" hidden></p>
+
+  <footer class="pie">
+    <span>Cobro seguro con CoDi® de Banco de México · procesado por pey ·</span>
+    <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6.75" fill="#1F3FBF"/><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>cobrado</strong></span>
+  </footer>
 </main>
+</div>
 <script nonce="{{NONCE}}">
 (function () {
   "use strict";
   var MAX = {{MAX_COBROS}};
   var base = location.pathname.replace(/\/pagar\/?$/, "/").replace(/\/?$/, "/");
   var $ = function (id) { return document.getElementById(id); };
+  var todos = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
   var params = new URLSearchParams(location.search);
-  var numero = null, clave = params.get("k") || "", timer = null, cuenta = null, restante = 0;
+  var numero = null, clave = params.get("k") || "", timer = null, cuenta = null, restante = 0, total = 0;
+  var VISTAS = ["vCargando", "buscar", "vEsperando", "cobrar", "vQr", "pagado", "vVencido", "revisando"];
+  var ultimo = null;       // último estado que dio el servidor
+  var pedirNumero = false; // el cliente eligió "otro número" (solo cambia la vista)
+  var telSesion = null;    // celular escrito en ESTA página (solo en memoria; nunca se guarda)
 
   // <telefono> (funciones puras; las pruebas las ejecutan con node)
   // Igual que pey_client.normalizar_telefono: solo dígitos; +52 (12) o +521 (13) -> últimos 10.
@@ -140,60 +287,97 @@
   function limpiar(t) { return String(t || "").trim().replace(/^#+/, ""); }
   function api(ruta, opciones) {
     return fetch(base + "api/pedido/" + encodeURIComponent(numero) + ruta + "?k=" + encodeURIComponent(clave), opciones)
-      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); });
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; }); });
   }
   function mostrarError(id, msg) { $(id).textContent = msg || ""; $(id).hidden = !msg; }
   function fmt(s) { s = Math.max(0, s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function dinero(m) {
+    var n = Number(m);
+    return "$" + (isFinite(n) ? n.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : m);
+  }
+  function mostrar(id) {
+    VISTAS.forEach(function (v) { $(v).hidden = v !== id; });
+    // El mensaje de error va justo antes del botón (o enlace) de la pantalla visible.
+    var ancla = $(id).querySelector(".boton, .enlace");
+    if (ancla && $("errCobro").nextElementSibling !== ancla) ancla.parentNode.insertBefore($("errCobro"), ancla);
+  }
+  function pintarEspera() {
+    todos(".jsRestante").forEach(function (e) { e.textContent = fmt(restante); });
+    var parte = total > 0 ? Math.max(0, Math.min(1, restante / total)) : 0;
+    todos(".jsBarra").forEach(function (e) { e.style.transform = "scaleX(" + parte + ")"; });
+  }
+  function textoIntentos(n) {
+    return n === 1 ? "Te queda 1 intento para este pedido." : "Te quedan " + n + " intentos para este pedido.";
+  }
 
   function pintar(v) {
-    var monto = "$" + v.monto + " " + v.moneda;
-    $("dPedido").textContent = "#" + v.pedido;
-    $("dMonto").textContent = monto; $("dMonto2").textContent = monto; $("dMonto3").textContent = monto;
-    var textos = { pendiente: "Pendiente de pago", esperando: "Esperando tu pago",
-                   vencido: "El cobro venció", pagado: "Pago recibido", revisando: "En revisión" };
-    $("dEstado").textContent = textos[v.estado] || v.estado;
-    $("detalle").hidden = false;
-    $("cobrar").hidden = !(v.estado === "pendiente" || v.estado === "vencido");
-    $("esperando").hidden = v.estado !== "esperando";
-    $("pagado").hidden = v.estado !== "pagado";
-    $("revisando").hidden = v.estado !== "revisando";
-    $("dIntentos").textContent = v.intentos_restantes < MAX ?
-      "Intentos de cobro restantes: " + v.intentos_restantes : "";
+    ultimo = v;
+    $("hPedido").textContent = "Pedido #" + v.pedido;
+    todos(".jsPedido").forEach(function (e) { e.textContent = "#" + v.pedido; });
+    todos(".jsMonto").forEach(function (e) { e.textContent = dinero(v.monto); });
     var sinIntentos = v.intentos_restantes <= 0;
-    $("btnPush").disabled = sinIntentos; $("btnQr").disabled = sinIntentos;
-    if (v.estado === "vencido") mostrarError("errCobro", "El cobro anterior venció sin pago. Puedes intentar de nuevo.");
-    if (v.mensaje) mostrarError("errCobro", v.mensaje);
+    todos(".accion").forEach(function (b) { b.disabled = sinIntentos; });
+    todos(".jsIntentos").forEach(function (e) {
+      // En "vencido" siempre; en el formulario solo cuando ya se usó algún intento.
+      var ver = e.closest("#vVencido") ? true : v.intentos_restantes < MAX;
+      e.textContent = sinIntentos ? "Ya no quedan intentos de cobro para este pedido. Escríbele a la tienda." :
+        textoIntentos(v.intentos_restantes);
+      e.hidden = !ver;
+    });
+
+    if (v.estado === "pagado") { pedirNumero = false; mostrar("pagado"); }
+    else if (v.estado === "revisando") { mostrar("revisando"); }
+    else if (pedirNumero || v.estado === "pendiente") { mostrar("cobrar"); }
+    else if (v.estado === "esperando") { mostrar(v.cobro_tipo === "qr" && v.qr_imagen ? "vQr" : "vEsperando"); }
+    else if (v.estado === "vencido") { mostrar("vVencido"); }
+    else { mostrar("cobrar"); }
+    if (v.estado === "pendiente" && v.mensaje) mostrarError("errCobro", v.mensaje);
+    if (v.estado === "pagado" || v.estado === "revisando") mostrarError("errCobro", "");
+
     if (v.estado === "esperando") {
-      $("txtEsperando").textContent = v.cobro_tipo === "qr" ? "" :
-        "Te enviamos la solicitud de cobro. Abre la app de tu banco y acepta el cobro de " + monto + ".";
-      $("qr").hidden = !(v.cobro_tipo === "qr" && v.qr_imagen);
       if (v.qr_imagen) $("qrImg").src = "data:image/png;base64," + v.qr_imagen;
-      restante = v.segundos_restantes || 0; $("dRestante").textContent = fmt(restante);
-      if (!cuenta) cuenta = setInterval(function () { restante--; $("dRestante").textContent = fmt(restante); }, 1000);
+      restante = v.segundos_restantes || 0;
+      // La vigencia total la conoce el servidor (push 390 s, QR 600 s); si ya pasó tiempo, la barra lo refleja.
+      total = Math.max(restante, v.cobro_tipo === "qr" ? 600 : 390);
+      pintarEspera();
+      if (!cuenta) cuenta = setInterval(function () { restante--; pintarEspera(); }, 1000);
     } else if (cuenta) { clearInterval(cuenta); cuenta = null; }
     var seguir = v.estado === "esperando";
     if (seguir && !timer) timer = setInterval(consultar, 3000);
     if (!seguir && timer) { clearInterval(timer); timer = null; }
   }
 
+  function noEncontrado(r) {
+    mostrar("buscar");
+    mostrarError("errBuscar", r && r.status === 404 ?
+      "Abre otra vez el botón “Pagar ahora con CoDi” de tu correo de confirmación. Si aun así no abre, escríbele a la tienda." :
+      "Algo falló de nuestro lado. Intenta de nuevo en un momento.");
+  }
+
   function consultar() {
     return api("", { cache: "no-store" }).then(function (r) {
       if (r.ok) pintar(r.d);
-      else { $("buscar").hidden = false; mostrarError("errBuscar", r.d.error); $("detalle").hidden = true; }
+      else noEncontrado(r);
       return r;
     }).catch(function () {});
   }
 
   function cobrar(ruta, datos) {
     mostrarError("errCobro", "");
-    $("btnPush").disabled = true; $("btnQr").disabled = true;
+    todos(".accion").forEach(function (b) { b.disabled = true; });
     api(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos || {}) })
       .then(function (r) {
-        if (r.ok) pintar(r.d);
+        if (r.ok) { pedirNumero = false; pintar(r.d); }
         else { if (r.d.pedido) pintar(r.d.pedido); mostrarError("errCobro", r.d.error); }
       })
-      .catch(function () { mostrarError("errCobro", "Sin conexión. Intenta de nuevo."); })
-      .then(function () { $("btnPush").disabled = false; $("btnQr").disabled = false; });
+      .catch(function () { mostrarError("errCobro", "No pudimos conectarnos. Revisa tu internet e intenta de nuevo."); })
+      .then(function () { if (ultimo) pintar(ultimo); else todos(".accion").forEach(function (b) { b.disabled = false; }); });
+  }
+
+  function irANumero() {
+    pedirNumero = true; mostrarError("errCobro", "");
+    if (ultimo) pintar(ultimo);
+    $("tel").focus();
   }
 
   var ERROR_TEL = "Escribe tu número de celular de 10 dígitos.";
@@ -211,13 +395,24 @@
   $("btnPush").addEventListener("click", function () {
     var tel = normalizarTelefono($("tel").value);  // se envían 10 dígitos, sin espacios
     if (!tel) { $("telCaja").classList.add("mal"); mostrarError("errCobro", ERROR_TEL); $("tel").focus(); return; }
+    telSesion = tel;
     cobrar("/push", { telefono: tel });
   });
-  $("btnQr").addEventListener("click", function () { cobrar("/qr"); });
+  $("btnQr").addEventListener("click", function () { pedirNumero = false; cobrar("/qr"); });
+  $("lnkOtro").addEventListener("click", irANumero);
+  $("lnkCelular").addEventListener("click", irANumero);
+  $("lnkOtroVencido").addEventListener("click", irANumero);
+  // "Enviar nueva solicitud": al mismo celular si lo escribió en esta página; si no (p. ej. el
+  // cobro fue automático) no lo conocemos, así que se lo pedimos.
+  $("btnNueva").addEventListener("click", function () {
+    if (telSesion) cobrar("/push", { telefono: telSesion });
+    else irANumero();
+  });
 
   // Sin pedido o sin k no hay nada que consultar: el enlace correcto viene en el correo.
   numero = limpiar(params.get("pedido"));
-  if (!clave || !/^[0-9]{1,12}$/.test(numero)) { $("buscar").hidden = false; $("sinClave").hidden = false; }
+  if (/^[0-9]{1,12}$/.test(numero)) $("hPedido").textContent = "Pedido #" + numero;
+  if (!clave || !/^[0-9]{1,12}$/.test(numero)) { mostrar("buscar"); $("sinClave").hidden = false; }
   else consultar();
 })();
 </script>

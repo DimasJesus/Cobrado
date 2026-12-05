@@ -38,7 +38,10 @@ def _pagina(event) -> dict:
     cuerpo = (_PLANTILLA.replace("{{NONCE}}", nonce)
               .replace("{{COMERCIO}}", html.escape(_comercio()))
               .replace("{{MAX_COBROS}}", str(_max_cobros())))
-    csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+    # Tipografía Figtree desde Google Fonts (solo CSS y fuentes; Referrer-Policy no-referrer
+    # evita que Google vea la URL con el pedido y la clave k).
+    csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; "
+           f"style-src 'nonce-{nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
            "img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; "
            "frame-ancestors 'none'")
     return {"statusCode": 200, "body": cuerpo, "headers": {

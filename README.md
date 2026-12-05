@@ -1,6 +1,10 @@
-# CobraYa: cobros CoDi para pedidos de Shopify (con pey)
+# Cobrado: cobros CoDi para pedidos de Shopify (con pey)
 
-CobraYa deja que tus clientes de Shopify paguen con **CoDi** (Banco de México) usando la API de
+> **Nombre interno:** el producto se llama **Cobrado**, pero el código, el stack (`CobraYaStack`), las
+> Lambdas, los parámetros de SSM (`/cobraya/...`), la tabla, las variables de contexto (`cobraya:...`) y la
+> carpeta siguen llamándose **CobraYa**. No los renombres: cambiarlos crearía recursos nuevos en AWS.
+
+Cobrado deja que tus clientes de Shopify paguen con **CoDi** (Banco de México) usando la API de
 [pey](https://docs.pey.mx). El cliente compra con el método de pago manual **"Pagar con CoDi"** y
 **en cuanto se crea el pedido le llega la solicitud de cobro a su app bancaria**, al celular que escribió en
 el checkout (cobro automático; no tiene que abrir ninguna página). Cuando paga, el pedido se marca como
@@ -99,7 +103,8 @@ el cliente ya pagó, márcalo a mano en Shopify).
 | 2 | **Número de teléfono** | Solo en memoria (webhook de Shopify → `CobroAutoFn` → pey; o navegador → página → pey) | Nunca en DynamoDB ni en logs (ni parcial) |
 | 3 | Clave del pedido (`token` de Shopify, parámetro `k`) | DynamoDB solo como SHA-256 (`clave_hash`) | Nunca en claro ni en logs |
 | 4 | Nombre, correo, dirección del cliente; CLABE y rastreo del pagador | No se guardan | Se ignoran al leer los webhooks |
-- **Regla 7.3 (no engañar al pagador):** la página dice claramente "Cobra: *tu tienda*", el monto,
+- **Regla 7.3 (no engañar al pagador):** cada pantalla muestra el nombre de *tu tienda* en el encabezado
+  y "Te cobra *tu tienda*" junto al monto,
   y que el cobro se procesa con pey vía CoDi (Banco de México).
 - Secretos solo en **SSM Parameter Store (SecureString)**; cada Lambda solo puede leer los que necesita.
 
@@ -139,7 +144,7 @@ Si PowerShell no te deja activar el entorno ("running scripts is disabled"), peg
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
 
-Debe terminar con algo como `157 passed`.
+Debe terminar con algo como `217 passed`.
 
 ---
 
@@ -177,11 +182,11 @@ Puedes desplegar antes de tener el secreto del webhook de pey; mientras falte, e
 
 ## 5. Desplegar
 
-1. Abre `cdk.json` y cambia el nombre de tu tienda (es lo que verá el cliente en "Cobra: ...") y,
+1. Abre `cdk.json` y cambia el nombre de tu tienda (es lo que verá el cliente en el encabezado y en "Te cobra ...") y,
    si usaste otro nombre para el método de pago manual, ese también:
 
 ```json
-"cobraya:comercio_nombre": "CobraYa Demo",
+"cobraya:comercio_nombre": "Hilo Norte",
 "cobraya:codi_gateway_name": "Pagar con CoDi",
 ```
 
@@ -222,7 +227,7 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
 
      ```
      Paga con CoDi desde tu celular: abre el botón "Pagar ahora con CoDi" de tu correo de confirmación.
-     Te llegará la solicitud de cobro de "CobraYa Demo" a la app de tu banco.
+     Te llegará la solicitud de cobro de "Hilo Norte" a la app de tu banco.
      Tu pedido quedará pendiente hasta que recibamos el pago.
      ```
      Los pedidos con este método se crean como *Pendientes*.
@@ -242,7 +247,7 @@ Desde el 1 de enero de 2026 las *custom apps* se crean en el **Dev Dashboard** (
    ```
    (usa tu `ShopifyWebhookUrl`). Debe imprimir `Webhook registrado: gid://shopify/WebhookSubscription/...`.
    No crees el webhook desde *Configuración → Notificaciones → Webhooks* del admin: esos se firman con otra
-   llave y CobraYa los rechazaría con 401.
+   llave y Cobrado los rechazaría con 401.
 6. **Correo de confirmación (respaldo; obligatorio: es el único enlace a la página de pago):** *Configuración → Notificaciones →
    Confirmación de pedido → Editar código*, y pega esto donde quieras que aparezca el botón (cambia la URL por
    tu `PaginaPagoUrl`). A nivel pedido no hay una variable con el método de pago, así que se revisan las
@@ -298,7 +303,7 @@ Para cambiar la versión de la API: `SHOPIFY_API_VERSION` en `cobraya/cobraya_st
 
 ## 7. Configurar pey
 
-1. En el portal de pey crea **una API key nueva solo para CobraYa** (cada API key tiene su propia URL de
+1. En el portal de pey crea **una API key nueva solo para Cobrado** (cada API key tiene su propia URL de
    webhook; así no tocas la de pey-hackaton). Guárdala en `/cobraya/pey-api-key`.
 2. En esa API key configura la URL del webhook = tu `PeyWebhookUrl` y copia el secreto `whsec_...`
    a `/cobraya/pey-webhook-secret`.
@@ -310,7 +315,7 @@ Para cambiar la versión de la API: `SHOPIFY_API_VERSION` en `cobraya/cobraya_st
 1. En la tienda de desarrollo crea un producto de **$0.01 MXN** con **envío gratis** (si el producto no
    requiere envío, el checkout puede no pedir dirección ni teléfono y no habría cobro automático),
    para que el total sea exactamente $0.01. La tienda debe estar en **MXN**
-   (CobraYa ignora pedidos en otra moneda).
+   (Cobrado ignora pedidos en otra moneda).
 2. Compra ese producto, escribe en el checkout **tu celular registrado en CoDi** (con o sin `+52`) y elige
    **"Pagar con CoDi"**. En el admin el pedido queda *Pendiente*.
 3. **Sin abrir nada**, en unos segundos te llega la solicitud de cobro de `$0.01` a tu app bancaria

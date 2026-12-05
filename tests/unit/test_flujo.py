@@ -181,9 +181,17 @@ def test_validaciones_de_la_pagina(externos):
 def test_pagina_html_dice_quien_cobra_y_tiene_csp(aws):
     r = api("GET", "/pagar")
     assert r["statusCode"] == 200 and r["headers"]["Content-Type"].startswith("text/html")
-    assert "Cobra: <strong>Tienda Prueba</strong>" in r["body"]
+    # Regla 7.3: siempre visible quién cobra (encabezado y junto a cada monto)
+    assert '<header class="encabezado">\n    <strong>Tienda Prueba</strong>' in r["body"]
+    assert r["body"].count("Te cobra <strong>Tienda Prueba</strong>") == 4  # esperando, otro número, QR, vencido
     assert "{{" not in r["body"]
-    assert "nonce-" in r["headers"]["Content-Security-Policy"]
+    csp = r["headers"]["Content-Security-Policy"]
+    assert "nonce-" in csp
+    # Solo se abre lo necesario para la tipografía Figtree
+    assert "style-src 'nonce-" in csp and "https://fonts.googleapis.com;" in csp
+    assert "font-src https://fonts.gstatic.com;" in csp
+    assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "img-src data:;" in csp
+    assert r["headers"]["Referrer-Policy"] == "no-referrer"  # Google no ve la URL con k
     # Sin formulario de número de pedido: el enlace con pedido y k viene en el correo.
     assert "Abre el botón de pago que te llegó en tu correo de confirmación." in r["body"]
     assert 'id="pedido"' not in r["body"]
@@ -342,7 +350,7 @@ def test_push_telefono_invalido_sigue_dando_400(externos, capsys, escrito):
 def test_pagina_html_campo_de_celular(aws):
     cuerpo = api("GET", "/pagar")["body"]
     # Prefijo fijo dentro de la misma caja, fuera del input (no se puede editar)
-    assert '<span class="prefijo" aria-hidden="true">🇲🇽 +52</span>' in cuerpo
+    assert '<span class="prefijo" aria-hidden="true">+52</span>' in cuerpo
     assert cuerpo.index('class="telcaja"') < cuerpo.index('class="prefijo"') < cuerpo.index('id="tel"')
     assert '<label for="tel" class="tel-etiqueta">Tu número de celular</label>' in cuerpo
     assert 'placeholder="442 123 4567"' in cuerpo
@@ -350,7 +358,8 @@ def test_pagina_html_campo_de_celular(aws):
     assert 'id="tel" type="tel" inputmode="tel"' in cuerpo
     assert "maxlength" not in cuerpo  # se recorta en JS: así se puede pegar "+52 1 442 123 4567"
     # Letra grande (>= 16 px evita el zoom automático de iOS) y casilla a todo lo ancho
-    assert "font-size:1.6rem" in cuerpo and "min-height:60px" in cuerpo and "width:100%" in cuerpo
+    assert "font-size:clamp(20px, 6.2vw, 24px)" in cuerpo and "min-height:60px" in cuerpo and "width:100%" in cuerpo
+    assert '<p class="ayuda" id="telAyuda">10 dígitos, como lo das en cualquier lugar.</p>' in cuerpo
     # Se envía el número normalizado (10 dígitos), no lo que se ve en pantalla
     assert 'var tel = normalizarTelefono($("tel").value);' in cuerpo
     assert 'cobrar("/push", { telefono: tel });' in cuerpo
@@ -445,3 +454,96 @@ def test_js_de_la_pagina_compila(aws):
     r = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0, 'utf8'))"],
                        input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
+
+
+# ---- Rediseño "cobrado": textos, identidad y accesibilidad ----
+
+TEXTOS_PANTALLAS = [
+    # 1. Esperando (push)
+    "<h1>Revisa tu celular</h1>",
+    "Te enviamos una solicitud de cobro a la app de tu banco. Ábrela y acéptala.",
+    "<li>Abre la notificación de tu banco</li>",
+    "Revisa que diga <strong>Tienda Prueba</strong> y <strong class=\"jsMonto\"></strong>",
+    "<li>Acéptala y listo</li>",
+    "Esperando tu pago… <span class=\"jsRestante\"></span>",
+    "¿No te llegó? Enviar a otro número",
+    # 2. Otro número
+    "<h1>¿A qué número te lo enviamos?</h1>",
+    "Usa el celular que tienes registrado en la app de tu banco.",
+    ">Enviar solicitud de cobro</button>",
+    "Total del pedido",
+    "¿Estás en computadora? Paga con código QR",
+    # 3. QR
+    "<h1>Escanea con la app de tu banco</h1>",
+    "Busca la opción CoDi o “Pagar con QR”.",
+    "Prefiero que me llegue al celular",
+    # 4. Pagado
+    "<h1>¡Pago recibido!</h1>",
+    "Tienda Prueba ya tiene tu pago. Te avisarán cuando tu pedido vaya en camino.",
+    "<dt>Pedido</dt>", "<dt>Pagaste</dt>",
+    "Ya puedes cerrar esta página.",
+    # 5. Vencido
+    "<h1>La solicitud venció</h1>",
+    "No te preocupes: no se te cobró nada. Puedes pedir una nueva en un toque.",
+    ">Enviar nueva solicitud</button>",
+    ">Usar otro número</button>",
+    '"Te quedan " + n + " intentos para este pedido."',
+    # Errores sin culpar al usuario
+    "<h1>No pudimos abrir tu pedido</h1>",
+    "Algo falló de nuestro lado. Intenta de nuevo en un momento.",
+    "No pudimos conectarnos. Revisa tu internet e intenta de nuevo.",
+    # Pie
+    "Cobro seguro con CoDi® de Banco de México · procesado por pey ·",
+    "<strong>cobrado</strong>",
+]
+
+
+@pytest.mark.parametrize("texto", TEXTOS_PANTALLAS)
+def test_pagina_textos_del_rediseno(aws, texto):
+    assert texto in api("GET", "/pagar")["body"]
+
+
+def test_pagina_identidad_cobrado(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    # Tipografía y tokens de color
+    assert "family=Figtree:wght@400;500;600;700" in cuerpo
+    for token in ("--azul:#1F3FBF", "--azul-hover:#16308F", "--azul-suave:#EAF0FF", "--tinta:#0E1B2C",
+                  "--texto:#3D4756", "--apagado:#5A6472", "--papel:#FAFAF7", "--borde:#E6E4DD",
+                  "--borde-suave:#EEEDE8", "--verde:#137A4B", "--verde-suave:#E9F5EE",
+                  "--aviso:#8A5A00", "--aviso-suave:#FFF3D6", "--error:#B42318"):
+        assert token in cuerpo
+    # Logo: cuadro azul radio 18/64 con palomita blanca
+    assert 'rx="6.75" fill="#1F3FBF"' in cuerpo and 6.75 / 24 == 18 / 64
+    assert 'd="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"' in cuerpo
+    # Botones 56 px, radio 14, una línea; foco visible; movimiento reducido; montos tabulares
+    assert "height:56px" in cuerpo and "border-radius:14px" in cuerpo and "white-space:nowrap" in cuerpo
+    assert ":focus-visible { outline:3px solid var(--azul)" in cuerpo
+    assert "@media (prefers-reduced-motion: reduce)" in cuerpo
+    assert ".monto { font-size:34px" in cuerpo and "tabular-nums" in cuerpo
+    assert ".pagina { max-width:420px" in cuerpo
+    # El verde solo en "pagado"
+    assert cuerpo.count("var(--verde)") == 1 and cuerpo.count("var(--verde-suave)") == 1
+    assert cuerpo.count('class="icono verde"') == 1 and cuerpo.count('class="caja verde"') == 1
+    assert cuerpo.index('class="icono verde"') > cuerpo.index('<section id="pagado"')
+
+
+def test_pagina_sin_emojis(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    raros = {c for c in cuerpo if ord(c) > 0x2100}  # acentos, “”, …, ® y · están por debajo
+    assert raros == set()
+
+
+def test_pagina_estados_existentes_y_vistas(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    # Solo los estados que da vista_publica
+    for estado in ('"pagado"', '"revisando"', '"pendiente"', '"esperando"', '"vencido"'):
+        assert "v.estado === " + estado in cuerpo
+    for vista in ("vCargando", "buscar", "vEsperando", "cobrar", "vQr", "pagado", "vVencido", "revisando"):
+        assert f'<section id="{vista}"' in cuerpo
+    # Barra de progreso con la vigencia que ya conoce el código (push 390 s, QR 600 s)
+    assert 'v.cobro_tipo === "qr" ? 600 : 390' in cuerpo
+    # Sin estilos en línea (los bloquea la CSP): la barra se mueve con transform desde JS
+    assert ' style="' not in cuerpo
+    # El celular solo vive en memoria de la página
+    assert "localStorage" not in cuerpo and "sessionStorage" not in cuerpo and "document.cookie" not in cuerpo
+
