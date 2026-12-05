@@ -463,7 +463,7 @@ TEXTOS_PANTALLAS = [
     "<h1>Revisa tu celular</h1>",
     "Te enviamos una solicitud de cobro a la app de tu banco. Ábrela y acéptala.",
     "<li>Abre la notificación de tu banco</li>",
-    "Revisa que diga <strong>Tienda Prueba</strong> y <strong class=\"jsMonto\"></strong>",
+    "<li><span>Revisa que el monto sea <strong class=\"jsMonto\"></strong></span></li>",
     "<li>Acéptala y listo</li>",
     "Esperando tu pago… <span class=\"jsRestante\"></span>",
     "Podrás enviarlo a otro número en&nbsp;</span>",
@@ -607,4 +607,14 @@ def test_pie_marca_como_nombre_de_producto(aws):
             "gap:6px; white-space:nowrap; }") in cuerpo
     assert ".pie { display:flex;" in cuerpo and "color:var(--apagado); font-size:13px;" in cuerpo
     assert cuerpo.count('<footer class="pie">') == 1  # el mismo pie para todas las pantallas
+
+
+def test_paso_2_revisa_el_monto_no_el_nombre(aws):
+    # La notificación del banco solo dice "CoDi": no pedimos buscar el nombre de la tienda en ella
+    cuerpo = api("GET", "/pagar")["body"]
+    assert "Revisa que diga" not in cuerpo
+    pasos = cuerpo[cuerpo.index('<ol class="pasos">'):cuerpo.index("</ol>")]
+    assert pasos.count("<li>") == 3
+    assert "Revisa que el monto sea <strong class=\"jsMonto\"></strong>" in pasos
+    assert "Tienda Prueba" not in pasos
 

@@ -144,7 +144,7 @@ Si PowerShell no te deja activar el entorno ("running scripts is disabled"), peg
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
 
-Debe terminar con algo como `222 passed`.
+Debe terminar con algo como `223 passed`.
 
 ---
 
