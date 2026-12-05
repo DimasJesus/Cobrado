@@ -560,11 +560,12 @@ def test_otro_numero_espera_a_que_venza_la_solicitud_activa(aws):
     assert cuerpo.index('id="btnOtro"') < cuerpo.index('<section id="cobrar"')
     assert '<p class="nota centrada">Por seguridad solo puede haber una solicitud activa a la vez.</p>' in cuerpo
     # Misma cuenta regresiva; al llegar a 0 se habilita y lleva a escribir el número
-    assert 'var b = $("btnOtro"), listo = restante <= 0;' in cuerpo
-    assert "b.disabled = !listo;" in cuerpo
-    assert '$("otroTexto").textContent = listo ? "Enviar a otro número" :' in cuerpo
-    assert '$("otroRestante").hidden = listo;' in cuerpo
-    assert '$("btnOtro").addEventListener("click", function () { if (restante <= 0) irANumero(); });' in cuerpo
+    assert ('{ boton: "btnOtro", texto: "otroTexto", cuenta: "otroRestante",\n'
+            '      espera: "Podrás enviarlo a otro número en", listo: "Enviar a otro número" }') in cuerpo
+    assert "var listo = restante <= 0;" in cuerpo and "$(c.boton).disabled = !listo;" in cuerpo
+    assert "$(c.texto).textContent = listo ? c.listo : c.espera" in cuerpo and "$(c.cuenta).hidden = listo;" in cuerpo
+    assert '["btnOtro", "btnCelular"].forEach(function (id) {' in cuerpo
+    assert '$(id).addEventListener("click", function () { if (restante <= 0) irANumero(); });' in cuerpo
     # Si el estado pasa a vencido, la pantalla de vencido ofrece "Usar otro número"
     assert 'else if (v.estado === "vencido") { mostrar("vVencido"); }' in cuerpo
     # Una sola línea: botones con white-space:nowrap y letra que se ajusta en pantallas chicas
@@ -574,4 +575,20 @@ def test_otro_numero_espera_a_que_venza_la_solicitud_activa(aws):
     # Deshabilitado pero legible (sin opacidad), sin innerHTML
     assert ".boton.secundario:disabled { opacity:1; background:#fff; color:var(--apagado);" in cuerpo
     assert "innerHTML" not in cuerpo
+
+
+def test_qr_al_celular_espera_a_que_venza_el_qr(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    # Igual que en "Revisa tu celular": nada de enlaces que lleven a un 409 mientras el QR está activo
+    assert 'id="lnkCelular"' not in cuerpo
+    assert ('<button id="btnCelular" class="boton secundario" type="button" disabled>'
+            '<span id="celularTexto">Podrás pedirlo a tu celular en&nbsp;</span>'
+            '<span class="jsRestante" id="celularRestante"></span></button>') in cuerpo
+    qr, siguiente = cuerpo.index('<section id="vQr"'), cuerpo.index('<section id="pagado"')
+    assert qr < cuerpo.index('id="btnCelular"') < siguiente
+    nota = '<p class="nota centrada">Por seguridad solo puede haber una solicitud activa a la vez.</p>'
+    assert qr < cuerpo.index(nota, qr) < siguiente and cuerpo.count(nota) == 2
+    # Al llegar a 0 recupera el texto original y lleva a escribir el número
+    assert ('{ boton: "btnCelular", texto: "celularTexto", cuenta: "celularRestante",\n'
+            '      espera: "Podrás pedirlo a tu celular en", listo: "Prefiero que me llegue al celular" }') in cuerpo
 

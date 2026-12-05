@@ -199,7 +199,8 @@
       <p>Esperando tu pago… <span class="jsRestante"></span></p>
       <div class="barra"><i class="jsBarra"></i></div>
     </div>
-    <button id="lnkCelular" class="enlace" type="button">Prefiero que me llegue al celular</button>
+    <button id="btnCelular" class="boton secundario" type="button" disabled><span id="celularTexto">Podrás pedirlo a tu celular en&nbsp;</span><span class="jsRestante" id="celularRestante"></span></button>
+    <p class="nota centrada">Por seguridad solo puede haber una solicitud activa a la vez.</p>
   </section>
 
   <!-- 4. Pagado -->
@@ -308,12 +309,21 @@
     var ancla = $(id).querySelector(".boton, .enlace");
     if (ancla && $("errCobro").nextElementSibling !== ancla) ancla.parentNode.insertBefore($("errCobro"), ancla);
   }
+  var ESPERA_ACTIVA = [
+    { boton: "btnOtro", texto: "otroTexto", cuenta: "otroRestante",
+      espera: "Podrás enviarlo a otro número en", listo: "Enviar a otro número" },
+    { boton: "btnCelular", texto: "celularTexto", cuenta: "celularRestante",
+      espera: "Podrás pedirlo a tu celular en", listo: "Prefiero que me llegue al celular" }
+  ];
   function pintarEspera() {
-    // Solo una solicitud activa a la vez: "otro número" se habilita cuando vence la actual.
-    var b = $("btnOtro"), listo = restante <= 0;
-    b.disabled = !listo;
-    $("otroTexto").textContent = listo ? "Enviar a otro número" : "Podrás enviarlo a otro número en ";
-    $("otroRestante").hidden = listo;
+    // Solo una solicitud activa a la vez: "otro número" (push) y "al celular" (QR) se habilitan
+    // cuando vence la solicitud actual, con la misma cuenta regresiva.
+    var listo = restante <= 0;
+    ESPERA_ACTIVA.forEach(function (c) {
+      $(c.boton).disabled = !listo;
+      $(c.texto).textContent = listo ? c.listo : c.espera + " ";
+      $(c.cuenta).hidden = listo;
+    });
     todos(".jsRestante").forEach(function (e) { e.textContent = fmt(restante); });
     var parte = total > 0 ? Math.max(0, Math.min(1, restante / total)) : 0;
     todos(".jsBarra").forEach(function (e) { e.style.transform = "scaleX(" + parte + ")"; });
@@ -411,8 +421,9 @@
     cobrar("/push", { telefono: tel });
   });
   $("btnQr").addEventListener("click", function () { pedirNumero = false; cobrar("/qr"); });
-  $("btnOtro").addEventListener("click", function () { if (restante <= 0) irANumero(); });
-  $("lnkCelular").addEventListener("click", irANumero);
+  ["btnOtro", "btnCelular"].forEach(function (id) {
+    $(id).addEventListener("click", function () { if (restante <= 0) irANumero(); });
+  });
   $("lnkOtroVencido").addEventListener("click", irANumero);
   // "Enviar nueva solicitud": al mismo celular si lo escribió en esta página; si no (p. ej. el
   // cobro fue automático) no lo conocemos, así que se lo pedimos.
