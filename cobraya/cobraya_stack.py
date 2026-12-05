@@ -78,7 +78,9 @@ class CobraYaStack(Stack):
             partition_key=dynamodb.Attribute(name="pk", type=dynamodb.AttributeType.STRING),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             time_to_live_attribute="ttl",
-            removal_policy=RemovalPolicy.DESTROY,
+            # RETAIN: si se borra el stack (o se reemplaza la tabla), los pedidos y pagos se conservan.
+            # Solo cambia DeletionPolicy/UpdateReplacePolicy; no reemplaza la tabla.
+            removal_policy=RemovalPolicy.RETAIN,
         )
         # Índice disperso: solo pedidos con cobro activo o pendientes de marcar en Shopify.
         tabla.add_global_secondary_index(

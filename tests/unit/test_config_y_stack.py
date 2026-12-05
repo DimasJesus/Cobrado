@@ -59,6 +59,13 @@ def test_recursos_del_stack(template):
     })
 
 
+def test_tabla_se_conserva_y_mantiene_su_id_logico(template):
+    tablas = template.find_resources("AWS::DynamoDB::Table")
+    [(id_logico, tabla)] = tablas.items()
+    assert id_logico.startswith("CobraYaTabla")  # mismo id lógico: no se reemplaza la tabla
+    assert tabla["DeletionPolicy"] == "Retain" and tabla["UpdateReplacePolicy"] == "Retain"
+
+
 def test_rutas_de_la_api(template):
     rutas = {r["Properties"]["PathPart"]
              for r in template.find_resources("AWS::ApiGateway::Resource").values()}
