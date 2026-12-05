@@ -36,6 +36,27 @@ def _es_verdadero(valor, por_defecto: bool) -> bool:
     return str(valor).strip().lower() not in ("false", "0", "no", "off", "")
 
 
+CLAVE_TITULAR = "cobraya:titular_cuenta"
+
+
+class TitularFaltante(Exception):
+    """Falta cobraya:titular_cuenta: no se debe desplegar la página sin titular."""
+
+
+def titular_obligatorio(app) -> str:
+    """Titular de la cuenta para el despliegue real (app.py). Falla con un mensaje claro si falta.
+
+    El valor vive en cdk.context.json (ignorado por git), no en cdk.json.
+    """
+    titular = " ".join(str(app.node.try_get_context(CLAVE_TITULAR) or "").split())
+    if not titular:
+        raise TitularFaltante(
+            f'Falta el contexto "{CLAVE_TITULAR}". Agrégalo en cdk.context.json, por ejemplo: '
+            f'{{"{CLAVE_TITULAR}": "NOMBRE COMO LO MUESTRA EL BANCO"}}, '
+            f'o pásalo con -c {CLAVE_TITULAR}="...". No se despliega con el titular vacío.')
+    return titular
+
+
 class CobraYaStack(Stack):
 
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
@@ -47,8 +68,9 @@ class CobraYaStack(Stack):
         # Para apagarlo: "cobraya:cobro_automatico": false en cdk.json, o -c cobraya:cobro_automatico=false
         cobro_automatico = _es_verdadero(self.node.try_get_context("cobraya:cobro_automatico"), True)
         # Titular de la cuenta que recibe el dinero, como aparece en el banco del comprador.
-        # Opcional y no es secreto: si está vacío, la página no muestra nada.
-        titular = str(self.node.try_get_context("cobraya:titular_cuenta") or "").strip()
+        # Vive en cdk.context.json (no en git). app.py exige que exista (titular_obligatorio);
+        # aquí sigue siendo opcional para poder sintetizar el stack en las pruebas.
+        titular = str(self.node.try_get_context(CLAVE_TITULAR) or "").strip()
 
         # 1) Tabla única: pedidos, referencias de cobros e idempotencia de pagos.
         tabla = dynamodb.Table(

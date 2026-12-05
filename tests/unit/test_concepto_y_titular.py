@@ -6,7 +6,7 @@ import aws_cdk.assertions as assertions
 import pytest
 
 import cobros
-from cobraya.cobraya_stack import CobraYaStack
+from cobraya.cobraya_stack import CobraYaStack, TitularFaltante, titular_obligatorio
 from tests.unit.test_flujo import ORDEN, api, evento_shopify, externos  # noqa: F401 (fixture)
 import shopify_webhook
 
@@ -52,7 +52,7 @@ def test_push_y_qr_mandan_el_mismo_concepto_a_pey(externos):
 # ---- Titular de la cuenta en "Revisa tu celular" y QR ----
 
 def test_titular_aparece_debajo_del_monto_en_push_y_qr(aws, monkeypatch):
-    monkeypatch.setenv("TITULAR_CUENTA", "  TITULAR DE   PRUEBA SA ")
+    monkeypatch.setenv("TITULAR_CUENTA", "  TITULAR   DE PRUEBA SA ")
     cuerpo = api("GET", "/pagar")["body"]
     linea = '<p class="titular">En tu banco aparecerá como: TITULAR DE PRUEBA SA</p>'
     assert cuerpo.count(linea) == 2 and "{{TITULAR}}" not in cuerpo
@@ -106,8 +106,24 @@ def test_stack_sin_titular_no_agrega_variable(contexto):
     assert all("TITULAR_CUENTA" not in v for v in _funciones(contexto).values())
 
 
-def test_cdk_json_tiene_el_titular():
+def test_cdk_json_no_tiene_el_titular():
+    """El titular vive en cdk.context.json (ignorado por git), no en cdk.json."""
     with open("cdk.json", encoding="utf-8") as f:
         ctx = json.load(f)["context"]
-    assert ctx["cobraya:titular_cuenta"] == "TITULAR DE PRUEBA SA"
+    assert "cobraya:titular_cuenta" not in ctx
     assert ctx["cobraya:comercio_nombre"] == "Hilo Norte" and ctx["cobraya:cobro_automatico"] is True
+
+
+def test_cdk_context_json_esta_ignorado():
+    with open(".gitignore", encoding="utf-8") as f:
+        assert "cdk.context.json" in [l.strip() for l in f]
+
+
+@pytest.mark.parametrize("contexto", [{}, {"cobraya:titular_cuenta": ""}, {"cobraya:titular_cuenta": "   "}])
+def test_titular_obligatorio_falla_con_mensaje_claro(contexto):
+    with pytest.raises(TitularFaltante, match="cobraya:titular_cuenta"):
+        titular_obligatorio(core.App(context=contexto))
+
+
+def test_titular_obligatorio_devuelve_el_valor_normalizado():
+    assert titular_obligatorio(core.App(context={"cobraya:titular_cuenta": "  TITULAR   DE PRUEBA "}))         == "TITULAR DE PRUEBA"
