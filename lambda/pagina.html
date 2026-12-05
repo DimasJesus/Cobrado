@@ -44,6 +44,9 @@
 
   .caja { border:1px solid var(--borde-suave); border-radius:14px; padding:14px 16px; margin:0 0 20px; background:#fff; }
   .boton + .caja { margin-top:16px; }
+  .boton + .boton { margin-top:12px; }
+  .boton svg.ico { flex:none; width:20px; height:20px; margin-right:10px; fill:none; stroke:currentColor;
+                   stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   .caja.verde { background:var(--verde-suave); border-color:transparent; }
   .caja .etiqueta { color:var(--apagado); font-size:15px; margin:0 0 2px; }
   .caja .etiqueta strong { color:var(--tinta); font-weight:600; }
@@ -228,6 +231,7 @@
       <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
     </div>
     <button id="btnNueva" class="boton accion" type="button">Enviar nueva solicitud</button>
+    <button id="btnQrVencido" class="boton secundario accion" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="6" height="6" rx="1"/><rect x="14.5" y="3.5" width="6" height="6" rx="1"/><rect x="3.5" y="14.5" width="6" height="6" rx="1"/><path d="M14.5 14.5h2.5v2.5M20.5 14.5v.01M14.5 20.5h2.5M20.5 18v2.5"/></svg>Pagar con código QR</button>
     <button id="lnkOtroVencido" class="enlace" type="button">Usar otro número</button>
     <p class="nota jsIntentos" hidden></p>
   </section>
@@ -421,7 +425,10 @@
     telSesion = tel;
     cobrar("/push", { telefono: tel });
   });
-  $("btnQr").addEventListener("click", function () { pedirNumero = false; cobrar("/qr"); });
+  // QR directo: desde la pantalla de número y desde "La solicitud venció" (mismo flujo)
+  ["btnQr", "btnQrVencido"].forEach(function (id) {
+    $(id).addEventListener("click", function () { pedirNumero = false; cobrar("/qr"); });
+  });
   ["btnOtro", "btnCelular"].forEach(function (id) {
     $(id).addEventListener("click", function () { if (restante <= 0) irANumero(); });
   });

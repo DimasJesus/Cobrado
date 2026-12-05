@@ -618,3 +618,41 @@ def test_paso_2_revisa_el_monto_no_el_nombre(aws):
     assert "Revisa que el monto sea <strong class=\"jsMonto\"></strong>" in pasos
     assert "Tienda Prueba" not in pasos
 
+
+def test_vencido_muestra_las_tres_opciones_de_pago(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    ven = cuerpo[cuerpo.index('<section id="vVencido"'):cuerpo.index('<section id="revisando"')]
+    # En orden: nueva solicitud (principal), QR (secundario con ícono), otro número (enlace)
+    nueva = ven.index('<button id="btnNueva" class="boton accion" type="button">Enviar nueva solicitud</button>')
+    qr = ven.index('<button id="btnQrVencido" class="boton secundario accion" type="button"><svg class="ico"')
+    otro = ven.index('<button id="lnkOtroVencido" class="enlace" type="button">Usar otro número</button>')
+    assert nueva < qr < otro
+    boton_qr = ven[qr:ven.index("</button>", qr)]
+    assert boton_qr.endswith("</svg>Pagar con código QR")  # ícono a la izquierda del texto
+    assert 'aria-hidden="true"' in boton_qr and "<rect" in boton_qr
+    # Genera el QR directo, igual que el botón QR de la pantalla de número
+    assert '["btnQr", "btnQrVencido"].forEach(function (id) {' in cuerpo
+    assert '$(id).addEventListener("click", function () { pedirNumero = false; cobrar("/qr"); });' in cuerpo
+    # Ícono de trazo, botones de 56 px en una línea, separación entre botones
+    assert ".boton svg.ico { flex:none; width:20px; height:20px;" in cuerpo and "fill:none; stroke:currentColor;" in cuerpo
+    assert "height:56px" in cuerpo and "white-space:nowrap" in cuerpo and ".boton + .boton { margin-top:12px; }" in cuerpo
+
+
+def test_ninguna_pantalla_esconde_una_forma_de_pago(aws):
+    """Cada botón que lleva a pagar dice cómo: celular/número o QR."""
+    cuerpo = api("GET", "/pagar")["body"]
+    textos = {
+        "btnPush": "Enviar solicitud de cobro",                  # pantalla de número (al celular)
+        "btnQr": "¿Estás en computadora? Paga con código QR",
+        "btnOtro": "otro número",                                # "Revisa tu celular"
+        "btnCelular": "celular",                                 # QR -> celular
+        "btnNueva": "Enviar nueva solicitud",                    # vencido
+        "btnQrVencido": "Pagar con código QR",
+        "lnkOtroVencido": "Usar otro número",
+    }
+    for id_, texto in textos.items():
+        i = cuerpo.index(f'<button id="{id_}"')
+        assert texto in cuerpo[i:cuerpo.index("</button>", i)], id_
+    # El QR se puede pedir desde las dos pantallas donde se puede iniciar un cobro sin otro activo
+    assert cuerpo.count('cobrar("/qr")') == 1 and 'id="btnQrVencido"' in cuerpo and 'id="btnQr"' in cuerpo
+
