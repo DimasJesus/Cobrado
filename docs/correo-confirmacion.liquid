@@ -1,0 +1,18 @@
+{%- comment -%}
+  Cobrado: botón de respaldo para el correo "Confirmación de pedido" de Shopify.
+  Pégalo en Configuración → Notificaciones → Confirmación de pedido → Editar código.
+  Cambia URL_DE_TU_PAGINA por la salida PaginaPagoUrl de cdk deploy
+  y "Pagar con CoDi" si tu método de pago manual se llama distinto.
+  La clave del enlace es el token del pedido (segmento de order_status_url después de /orders/).
+{%- endcomment -%}
+{% assign pago_codi = false %}
+{% for transaction in transactions %}
+  {% if transaction.gateway_display_name == "Pagar con CoDi" or transaction.gateway == "Pagar con CoDi" %}
+    {% assign pago_codi = true %}
+  {% endif %}
+{% endfor %}
+{% if pago_codi %}
+  <p>Tu pedido #{{ order_number }} está pendiente de pago ({{ total_price | money }}).</p>
+  {% assign cobraya_k = order_status_url | split: '/orders/' | last | split: '/' | first | split: '?' | first %}
+  <p><a href="URL_DE_TU_PAGINA?pedido={{ order_number }}&k={{ cobraya_k | url_encode }}">Pagar ahora con CoDi</a></p>
+{% endif %}
