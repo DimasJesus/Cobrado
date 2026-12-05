@@ -5,7 +5,7 @@
 <h1 align="center">Cobrado</h1>
 
 <p align="center">
-  <a href="https://github.com/DimasJesus/cobraya/actions/workflows/pruebas.yml"><img src="https://github.com/DimasJesus/cobraya/actions/workflows/pruebas.yml/badge.svg?branch=main" alt="Pruebas"></a>
+  <a href="https://github.com/DimasJesus/cobrado/actions/workflows/pruebas.yml"><img src="https://github.com/DimasJesus/cobrado/actions/workflows/pruebas.yml/badge.svg?branch=main" alt="Pruebas"></a>
 </p>
 
 <p align="center"><b>Cobros CoDi para tiendas Shopify: el cliente acepta el pago en la app de su banco y el pedido se marca como pagado solo. Sin comisión de tarjeta y sin revisar capturas de transferencias.</b></p>
