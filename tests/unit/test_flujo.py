@@ -494,8 +494,9 @@ TEXTOS_PANTALLAS = [
     "Algo falló de nuestro lado. Intenta de nuevo en un momento.",
     "No pudimos conectarnos. Revisa tu internet e intenta de nuevo.",
     # Pie
-    "Cobro seguro con CoDi® de Banco de México · procesado por pey ·",
-    "<strong>cobrado</strong>",
+    "<span>Cobro seguro con CoDi® de Banco de México · procesado por pey</span>",
+    '<span class="marca">con tecnología de <span class="logo">',
+    "<strong>Cobrado</strong></span></span>",
 ]
 
 
@@ -591,4 +592,19 @@ def test_qr_al_celular_espera_a_que_venza_el_qr(aws):
     # Al llegar a 0 recupera el texto original y lleva a escribir el número
     assert ('{ boton: "btnCelular", texto: "celularTexto", cuenta: "celularRestante",\n'
             '      espera: "Podrás pedirlo a tu celular en", listo: "Prefiero que me llegue al celular" }') in cuerpo
+
+
+def test_pie_marca_como_nombre_de_producto(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    pie = cuerpo[cuerpo.index('<footer class="pie">'):cuerpo.index("</footer>")]
+    # "con tecnología de" + logo + "Cobrado" (con C mayúscula), ya no "· cobrado" como si fuera un estado
+    assert "<strong>cobrado</strong>" not in cuerpo and "procesado por pey ·" not in pie
+    marca = pie[pie.index('<span class="marca">'):]
+    assert marca.index("con tecnología de") < marca.index("<svg") < marca.index("<strong>Cobrado</strong>")
+    assert 'rx="6.75" fill="#1F3FBF"' in marca and 'd="M5 12.5l4.5 4.5L19 7.5"' in marca
+    # Centrada, en su propia línea y sin partirse; el texto hereda color apagado y tamaño del pie
+    assert (".marca { flex-basis:100%; display:inline-flex; align-items:center; justify-content:center; "
+            "gap:6px; white-space:nowrap; }") in cuerpo
+    assert ".pie { display:flex;" in cuerpo and "color:var(--apagado); font-size:13px;" in cuerpo
+    assert cuerpo.count('<footer class="pie">') == 1  # el mismo pie para todas las pantallas
 
