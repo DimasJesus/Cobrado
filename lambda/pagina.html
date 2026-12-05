@@ -75,6 +75,12 @@
            font-size:17px; white-space:nowrap; cursor:pointer; transition:background-color .15s ease; }
   .boton:hover { background:var(--azul-hover); }
   .boton:disabled { opacity:.5; cursor:default; }
+  /* Secundario: mientras hay un cobro activo está deshabilitado con la cuenta regresiva (una línea) */
+  .boton.secundario { background:#fff; color:var(--azul); border:1.5px solid var(--azul);
+                      font-size:clamp(14px, 4.4vw, 17px); padding:0 12px; font-variant-numeric:tabular-nums; }
+  .boton.secundario:hover { background:var(--azul-suave); color:var(--azul-hover); border-color:var(--azul-hover); }
+  .boton.secundario:disabled { opacity:1; background:#fff; color:var(--apagado); border-color:var(--borde); }
+  .nota.centrada { text-align:center; margin-top:10px; }
   .enlace { display:block; width:100%; margin:12px 0 0; padding:10px 4px; border:0; background:none;
             color:var(--azul); font:inherit; font-weight:600; text-align:center; cursor:pointer;
             text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1.5px; }
@@ -156,7 +162,8 @@
       <p>Esperando tu pago… <span class="jsRestante"></span></p>
       <div class="barra"><i class="jsBarra"></i></div>
     </div>
-    <button id="lnkOtro" class="enlace" type="button">¿No te llegó? Enviar a otro número</button>
+    <button id="btnOtro" class="boton secundario" type="button" disabled><span id="otroTexto">Podrás enviarlo a otro número en&nbsp;</span><span class="jsRestante" id="otroRestante"></span></button>
+    <p class="nota centrada">Por seguridad solo puede haber una solicitud activa a la vez.</p>
   </section>
 
   <!-- 2. Enviar (a otro) número -->
@@ -302,6 +309,11 @@
     if (ancla && $("errCobro").nextElementSibling !== ancla) ancla.parentNode.insertBefore($("errCobro"), ancla);
   }
   function pintarEspera() {
+    // Solo una solicitud activa a la vez: "otro número" se habilita cuando vence la actual.
+    var b = $("btnOtro"), listo = restante <= 0;
+    b.disabled = !listo;
+    $("otroTexto").textContent = listo ? "Enviar a otro número" : "Podrás enviarlo a otro número en ";
+    $("otroRestante").hidden = listo;
     todos(".jsRestante").forEach(function (e) { e.textContent = fmt(restante); });
     var parte = total > 0 ? Math.max(0, Math.min(1, restante / total)) : 0;
     todos(".jsBarra").forEach(function (e) { e.style.transform = "scaleX(" + parte + ")"; });
@@ -399,7 +411,7 @@
     cobrar("/push", { telefono: tel });
   });
   $("btnQr").addEventListener("click", function () { pedirNumero = false; cobrar("/qr"); });
-  $("lnkOtro").addEventListener("click", irANumero);
+  $("btnOtro").addEventListener("click", function () { if (restante <= 0) irANumero(); });
   $("lnkCelular").addEventListener("click", irANumero);
   $("lnkOtroVencido").addEventListener("click", irANumero);
   // "Enviar nueva solicitud": al mismo celular si lo escribió en esta página; si no (p. ej. el

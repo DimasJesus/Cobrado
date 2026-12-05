@@ -466,7 +466,8 @@ TEXTOS_PANTALLAS = [
     "Revisa que diga <strong>Tienda Prueba</strong> y <strong class=\"jsMonto\"></strong>",
     "<li>Acéptala y listo</li>",
     "Esperando tu pago… <span class=\"jsRestante\"></span>",
-    "¿No te llegó? Enviar a otro número",
+    "Podrás enviarlo a otro número en&nbsp;</span>",
+    "Por seguridad solo puede haber una solicitud activa a la vez.",
     # 2. Otro número
     "<h1>¿A qué número te lo enviamos?</h1>",
     "Usa el celular que tienes registrado en la app de tu banco.",
@@ -546,4 +547,31 @@ def test_pagina_estados_existentes_y_vistas(aws):
     assert ' style="' not in cuerpo
     # El celular solo vive en memoria de la página
     assert "localStorage" not in cuerpo and "sessionStorage" not in cuerpo and "document.cookie" not in cuerpo
+
+
+def test_otro_numero_espera_a_que_venza_la_solicitud_activa(aws):
+    cuerpo = api("GET", "/pagar")["body"]
+    # Ya no hay enlace que lleve a un 409: botón secundario deshabilitado con la cuenta regresiva
+    assert "¿No te llegó?" not in cuerpo and 'id="lnkOtro"' not in cuerpo
+    assert ('<button id="btnOtro" class="boton secundario" type="button" disabled>'
+            '<span id="otroTexto">Podrás enviarlo a otro número en&nbsp;</span>'
+            '<span class="jsRestante" id="otroRestante"></span></button>') in cuerpo
+    assert cuerpo.index('id="btnOtro"') > cuerpo.index('<section id="vEsperando"')
+    assert cuerpo.index('id="btnOtro"') < cuerpo.index('<section id="cobrar"')
+    assert '<p class="nota centrada">Por seguridad solo puede haber una solicitud activa a la vez.</p>' in cuerpo
+    # Misma cuenta regresiva; al llegar a 0 se habilita y lleva a escribir el número
+    assert 'var b = $("btnOtro"), listo = restante <= 0;' in cuerpo
+    assert "b.disabled = !listo;" in cuerpo
+    assert '$("otroTexto").textContent = listo ? "Enviar a otro número" :' in cuerpo
+    assert '$("otroRestante").hidden = listo;' in cuerpo
+    assert '$("btnOtro").addEventListener("click", function () { if (restante <= 0) irANumero(); });' in cuerpo
+    # Si el estado pasa a vencido, la pantalla de vencido ofrece "Usar otro número"
+    assert 'else if (v.estado === "vencido") { mostrar("vVencido"); }' in cuerpo
+    # Una sola línea: botones con white-space:nowrap y letra que se ajusta en pantallas chicas
+    assert ".boton { display:flex;" in cuerpo and "white-space:nowrap" in cuerpo
+    assert ".boton.secundario { background:#fff; color:var(--azul); border:1.5px solid var(--azul);" in cuerpo
+    assert "font-size:clamp(14px, 4.4vw, 17px)" in cuerpo
+    # Deshabilitado pero legible (sin opacidad), sin innerHTML
+    assert ".boton.secundario:disabled { opacity:1; background:#fff; color:var(--apagado);" in cuerpo
+    assert "innerHTML" not in cuerpo
 
