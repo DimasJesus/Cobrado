@@ -144,7 +144,7 @@ Si PowerShell no te deja activar el entorno ("running scripts is disabled"), peg
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
 
-Debe terminar con algo como `225 passed`.
+Debe terminar con algo como `249 passed`.
 
 ---
 
@@ -344,6 +344,8 @@ Para ver un pedido: DynamoDB → tabla de `TableName` → *Explore items* → `p
 | Reintentos a Shopify | Lambda de mantenimiento, cada minuto | hasta 60 intentos, luego `error_shopify` |
 | Registros en DynamoDB | TTL | se borran solos a los 180 días |
 | Cobro automático al crear el pedido | `cobraya:cobro_automatico` en `cdk.json` (o `-c` al desplegar) | `true`; con `false` no se crea `CobroAutoFn` y solo cobra la página |
+| Nombre del titular en la página | `cobraya:titular_cuenta` en `cdk.json` (no es secreto) | Opcional; si tiene valor, "Revisa tu celular" y el QR muestran "En tu banco aparecerá como: …". Vacío: no se muestra |
+| Concepto del cobro (lo que ve el banco) | `cobros.concepto` | `"{comercio} #{pedido}"`, máximo 19 caracteres (BBVA muestra solo ~19); si no cabe se recorta el nombre, nunca el número |
 
 Costo: con tráfico de hackatón queda dentro de la capa gratuita (la regla de cada minuto son ~43 mil
 ejecuciones cortas al mes).

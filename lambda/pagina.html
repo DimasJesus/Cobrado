@@ -52,6 +52,7 @@
   .caja .etiqueta strong { color:var(--tinta); font-weight:600; }
   .monto { font-size:34px; font-weight:700; letter-spacing:-0.02em; line-height:1.2; margin:0;
            font-variant-numeric:tabular-nums; }
+  .titular { color:var(--apagado); font-size:15px; margin:6px 0 0; }
   .monto small { font-size:17px; font-weight:600; color:var(--apagado); letter-spacing:0; margin-left:6px; }
   .filas { margin:0; }
   .filas div { display:flex; justify-content:space-between; gap:12px; padding:6px 0; }
@@ -156,7 +157,7 @@
     <div class="caja">
       <p class="etiqueta">Te cobra <strong>{{COMERCIO}}</strong></p>
       <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
-    </div>
+{{TITULAR}}    </div>
     <ol class="pasos">
       <li>Abre la notificación de tu banco</li>
       <li><span>Revisa que el monto sea <strong class="jsMonto"></strong></span></li>
@@ -198,7 +199,7 @@
     <div class="caja">
       <p class="etiqueta">Te cobra <strong>{{COMERCIO}}</strong></p>
       <p class="monto"><span class="jsMonto"></span><small>MXN</small></p>
-    </div>
+{{TITULAR}}    </div>
     <div class="espera" aria-live="off">
       <p>Esperando tu pago… <span class="jsRestante"></span></p>
       <div class="barra"><i class="jsBarra"></i></div>

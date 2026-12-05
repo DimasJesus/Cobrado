@@ -46,6 +46,9 @@ class CobraYaStack(Stack):
         # Cobro push automático al celular del checkout (true por defecto).
         # Para apagarlo: "cobraya:cobro_automatico": false en cdk.json, o -c cobraya:cobro_automatico=false
         cobro_automatico = _es_verdadero(self.node.try_get_context("cobraya:cobro_automatico"), True)
+        # Titular de la cuenta que recibe el dinero, como aparece en el banco del comprador.
+        # Opcional y no es secreto: si está vacío, la página no muestra nada.
+        titular = str(self.node.try_get_context("cobraya:titular_cuenta") or "").strip()
 
         # 1) Tabla única: pedidos, referencias de cobros e idempotencia de pagos.
         tabla = dynamodb.Table(
@@ -100,6 +103,8 @@ class CobraYaStack(Stack):
         shopify_fn = funcion("ShopifyWebhookFn", "shopify_webhook.handler", 10,
                              [PARAM_SHOPIFY_CLIENT_SECRET])
         pagina_fn = funcion("PaginaPagoFn", "pagina.handler", 15, [PARAM_PEY_API_KEY])
+        if titular:
+            pagina_fn.add_environment("TITULAR_CUENTA", titular)
         pey_fn = funcion("PeyWebhookFn", "pey_webhook.handler", 20,
                          [PARAM_PEY_WEBHOOK_SECRET, *PARAMS_SHOPIFY_API])
         mant_fn = funcion("MantenimientoFn", "mantenimiento.handler", 60, PARAMS_SHOPIFY_API)

@@ -109,6 +109,7 @@
     "@aws-cdk/s3-notifications:addS3TrustKeyPolicyForSnsSubscriptions": true,
     "cobraya:comercio_nombre": "Hilo Norte",
     "cobraya:codi_gateway_name": "Pagar con CoDi",
-    "cobraya:cobro_automatico": true
+    "cobraya:cobro_automatico": true,
+    "cobraya:titular_cuenta": "TITULAR DE PRUEBA SA"
   }
 }

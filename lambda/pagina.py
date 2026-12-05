@@ -14,6 +14,7 @@ que mande el navegador. Solo se muestran número de pedido, monto, estado y QR.
 """
 import html
 import json
+import os
 import secrets
 from pathlib import Path
 
@@ -33,11 +34,20 @@ def _comercio() -> str:
     return cobros.comercio()
 
 
+def _titular_html() -> str:
+    """Quién recibe el dinero, como lo muestra el banco (cobraya:titular_cuenta). Vacío: nada."""
+    titular = " ".join(os.environ.get("TITULAR_CUENTA", "").split())
+    if not titular:
+        return ""
+    return f'      <p class="titular">En tu banco aparecerá como: {html.escape(titular)}</p>\n'
+
+
 def _pagina(event) -> dict:
     nonce = secrets.token_urlsafe(16)
     cuerpo = (_PLANTILLA.replace("{{NONCE}}", nonce)
               .replace("{{COMERCIO}}", html.escape(_comercio()))
-              .replace("{{MAX_COBROS}}", str(_max_cobros())))
+              .replace("{{MAX_COBROS}}", str(_max_cobros()))
+              .replace("{{TITULAR}}", _titular_html()))
     # Tipografía Figtree desde Google Fonts (solo CSS y fuentes; Referrer-Policy no-referrer
     # evita que Google vea la URL con el pedido y la clave k).
     csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; "

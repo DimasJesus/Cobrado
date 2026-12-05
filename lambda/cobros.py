@@ -34,8 +34,18 @@ def comercio() -> str:
     return os.environ.get("COMERCIO_NOMBRE", "la tienda")
 
 
+# Lo que alcanzan a mostrar algunos bancos (BBVA muestra solo los últimos ~19 caracteres:
+# "Pedido 1008 Hilo Norte" se veía como "ido 1008 Hilo Norte").
+LARGO_CONCEPTO_BANCO = 19
+
+
 def concepto(numero: str) -> str:
-    return f"Pedido {numero} {comercio()}"[:pey_client.LARGO_MAX_CONCEPTO]
+    """"{comercio} #{numero}", máximo 19 caracteres. Si no cabe se recorta el nombre del
+    comercio, nunca el número: "Hilo Norte #1008"; "La Tienda de la Esquina" -> "La Tienda de #1008"."""
+    sufijo = f"#{numero}"
+    espacio = LARGO_CONCEPTO_BANCO - len(sufijo) - 1  # -1 por el espacio entre nombre y número
+    nombre = " ".join(comercio().split())[:max(0, espacio)].rstrip()
+    return f"{nombre} {sufijo}" if nombre else sufijo
 
 
 def cobrar(numero: str, tipo: str, telefono: str | None, origen: str = "pagina") -> tuple[int, dict]:
