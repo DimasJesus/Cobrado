@@ -339,10 +339,109 @@ def test_push_telefono_invalido_sigue_dando_400(externos, capsys, escrito):
     assert "442123" not in capsys.readouterr().out
 
 
-def test_pagina_html_normaliza_igual_que_el_backend(aws):
+def test_pagina_html_campo_de_celular(aws):
     cuerpo = api("GET", "/pagar")["body"]
+    # Prefijo fijo dentro de la misma caja, fuera del input (no se puede editar)
+    assert '<span class="prefijo" aria-hidden="true">🇲🇽 +52</span>' in cuerpo
+    assert cuerpo.index('class="telcaja"') < cuerpo.index('class="prefijo"') < cuerpo.index('id="tel"')
+    assert '<label for="tel" class="tel-etiqueta">Tu número de celular</label>' in cuerpo
+    assert 'placeholder="442 123 4567"' in cuerpo
+    assert 'var ERROR_TEL = "Escribe tu número de celular de 10 dígitos.";' in cuerpo
     assert 'id="tel" type="tel" inputmode="tel"' in cuerpo
-    assert 'maxlength="24"' in cuerpo  # cabe "+52 1 442 123 4567"
-    assert "normalizarTelefono($(\"tel\").value)" in cuerpo
-    assert 'd.length === 12 && d.indexOf("52") === 0' in cuerpo
-    assert 'd.length === 13 && d.indexOf("521") === 0' in cuerpo
+    assert "maxlength" not in cuerpo  # se recorta en JS: así se puede pegar "+52 1 442 123 4567"
+    # Letra grande (>= 16 px evita el zoom automático de iOS) y casilla a todo lo ancho
+    assert "font-size:1.6rem" in cuerpo and "min-height:60px" in cuerpo and "width:100%" in cuerpo
+    # Se envía el número normalizado (10 dígitos), no lo que se ve en pantalla
+    assert 'var tel = normalizarTelefono($("tel").value);' in cuerpo
+    assert 'cobrar("/push", { telefono: tel });' in cuerpo
+
+
+# ---- Funciones JS del campo de celular, ejecutadas con node (se omiten si no hay node) ----
+
+def _js_telefono(casos: list) -> list:
+    import re
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node no está instalado")
+    html = pagina._PLANTILLA
+    codigo = re.search(r"// <telefono>[^\n]*\n(.*?)// </telefono>", html, re.S).group(1)
+    script = codigo + """
+const casos = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const salida = casos.map(c => c[0] === "norm" ? normalizarTelefono(c[1])
+  : c[0] === "fmt" ? formatearTelefono(c[1]) : ajustarTelefono(c[1], c[2], c[3], c[4]));
+process.stdout.write(JSON.stringify(salida));
+"""
+    r = subprocess.run([node, "-e", script], input=json.dumps(casos), capture_output=True,
+                       text=True, encoding="utf-8", timeout=30)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+ENTRADAS_TEL = ["+52 442 123 4567", "+5214421234567", "442-123-4567", "442 123 4567", "4421234567",
+                "521 442 123 4567", "52 442 123 4567", "(442) 123-4567", "+52 442 123 456",
+                "+1 442 123 4567", "4421234", "abc", "", "535598765432", "5225598765432"]
+
+
+def test_js_normaliza_igual_que_el_backend():
+    js = _js_telefono([["norm", e] for e in ENTRADAS_TEL])
+    assert js == [pey_client.normalizar_telefono(e) for e in ENTRADAS_TEL]
+
+
+def test_js_formatea_mientras_escriben():
+    entradas = ["", "4", "44", "442", "4421", "442123", "4421234", "4421234567"]
+    assert _js_telefono([["fmt", e] for e in entradas]) == [
+        "", "4", "44", "442", "442 1", "442 123", "442 123 4", "442 123 4567"]
+
+
+@pytest.mark.parametrize("valor,cursor,tipo,anteriores,esperado", [
+    # Escribir al final: se agregan espacios y el cursor queda al final
+    ("4421", 4, "insertText", "442", {"valor": "442 1", "cursor": 5, "digitos": "4421"}),
+    ("442 1234", 8, "insertText", "442123", {"valor": "442 123 4", "cursor": 9, "digitos": "4421234"}),
+    # Máximo 10 dígitos visibles
+    ("442 123 45678", 13, "insertText", "4421234567",
+     {"valor": "442 123 4567", "cursor": 12, "digitos": "4421234567"}),
+    # Escribir en medio: el cursor se queda después del dígito escrito, no salta al final
+    ("4492 123 4567", 3, "insertText", "4421234567",
+     {"valor": "449 212 3456", "cursor": 3, "digitos": "4492123456"}),
+    ("442 1293 456", 7, "insertText", "442123456",
+     {"valor": "442 129 3456", "cursor": 7, "digitos": "4421293456"}),
+    # Borrar un dígito en medio
+    ("442 13 4567", 5, "deleteContentBackward", "4421234567",
+     {"valor": "442 134 567", "cursor": 5, "digitos": "442134567"}),
+    # Borrar justo después de un espacio ("442 |123 4567"): el navegador quita el espacio;
+    # se borra el dígito de antes para que no se quede atorado
+    ("442123 4567", 3, "deleteContentBackward", "4421234567",
+     {"valor": "441 234 567", "cursor": 2, "digitos": "441234567"}),
+    ("442 1234567", 7, "deleteContentBackward", "4421234567",
+     {"valor": "442 124 567", "cursor": 6, "digitos": "442124567"}),
+    # Suprimir sobre un espacio ("442| 123 4567"): se borra el dígito siguiente
+    ("442123 4567", 3, "deleteContentForward", "4421234567",
+     {"valor": "442 234 567", "cursor": 3, "digitos": "442234567"}),
+    ("442 1234567", 7, "deleteContentForward", "4421234567",
+     {"valor": "442 123 567", "cursor": 7, "digitos": "442123567"}),
+    # Pegar con lada de país
+    ("+52 442 123 4567", 16, "insertFromPaste", "", {"valor": "442 123 4567", "cursor": 12, "digitos": "4421234567"}),
+    ("5214421234567", 13, "insertFromPaste", "", {"valor": "442 123 4567", "cursor": 12, "digitos": "4421234567"}),
+    ("+52 1 442 123 4567", 18, "insertFromPaste", "", {"valor": "442 123 4567", "cursor": 12, "digitos": "4421234567"}),
+    ("442-123-4567", 12, "insertFromPaste", "", {"valor": "442 123 4567", "cursor": 12, "digitos": "4421234567"}),
+    # Letras: se ignoran
+    ("44a2", 4, "insertText", "44", {"valor": "442", "cursor": 3, "digitos": "442"}),
+])
+def test_js_ajusta_valor_y_cursor(valor, cursor, tipo, anteriores, esperado):
+    assert _js_telefono([["ajustar", valor, cursor, tipo, anteriores]]) == [esperado]
+
+
+def test_js_de_la_pagina_compila(aws):
+    import re
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node no está instalado")
+    cuerpo = api("GET", "/pagar")["body"]
+    js = re.search(r"<script nonce=\"[^\"]+\">(.*?)</script>", cuerpo, re.S).group(1)
+    r = subprocess.run([node, "-e", "new Function(require('fs').readFileSync(0, 'utf8'))"],
+                       input=js, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert r.returncode == 0, r.stderr

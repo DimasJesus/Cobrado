@@ -26,6 +26,19 @@
   .ok { text-align:center; }
   .ok .marca { width:64px; height:64px; margin:0 auto 8px; border-radius:50%; background:var(--marca); color:#fff; font-size:2.2rem; line-height:64px; }
   #qr img { display:block; width:100%; max-width:280px; margin:8px auto; image-rendering:pixelated; }
+  /* Celular: prefijo fijo "+52" dentro de la misma caja que el número */
+  .tel-etiqueta { font-size:1.15rem; }
+  .telcaja { display:flex; align-items:stretch; width:100%; min-height:60px; background:#fff;
+             border:2px solid var(--suave); border-radius:10px; overflow:hidden; }
+  .telcaja:focus-within { border-color:var(--marca); box-shadow:0 0 0 3px rgba(11,110,79,.25); }
+  .telcaja.mal { border-color:var(--error); }
+  .prefijo { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:1.35rem; font-weight:600;
+             background:var(--fondo); border-right:2px solid var(--linea); white-space:nowrap;
+             user-select:none; -webkit-user-select:none; }
+  .telcaja input { flex:1; min-width:0; border:0; border-radius:0; outline:none; padding:12px;
+                   font-size:1.6rem; letter-spacing:.04em; font-variant-numeric:tabular-nums; }
+  .ayuda { font-size:1rem; color:var(--suave); margin:6px 0 0; }
+  #errCobro { font-size:1.1rem; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -50,8 +63,13 @@
       <p class="aviso"><strong>{{COMERCIO}}</strong> te enviará una solicitud de cobro CoDi por
         <strong id="dMonto2"></strong> a tu app bancaria. Antes de aceptar, revisa que el comercio y
         el monto coincidan. El cobro se procesa con pey a través de CoDi (Banco de México).</p>
-      <label for="tel">Tu celular (10 dígitos, el registrado en CoDi)</label>
-      <input id="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="5512345678">
+      <label for="tel" class="tel-etiqueta">Tu número de celular</label>
+      <div class="telcaja" id="telCaja">
+        <span class="prefijo" aria-hidden="true">🇲🇽 +52</span>
+        <input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="442 123 4567"
+               aria-describedby="telAyuda" spellcheck="false">
+      </div>
+      <p class="ayuda" id="telAyuda">México (+52). El que tienes registrado en CoDi en tu app bancaria.</p>
       <button id="btnPush" type="button">Enviar cobro a mi celular</button>
       <button id="btnQr" class="secundario" type="button">¿Estás en computadora? Generar código QR</button>
       <p class="aviso" id="dIntentos"></p>
@@ -87,6 +105,7 @@
   var params = new URLSearchParams(location.search);
   var numero = null, clave = params.get("k") || "", timer = null, cuenta = null, restante = 0;
 
+  // <telefono> (funciones puras; las pruebas las ejecutan con node)
   // Igual que pey_client.normalizar_telefono: solo dígitos; +52 (12) o +521 (13) -> últimos 10.
   function normalizarTelefono(t) {
     var d = String(t || "").replace(/\D/g, "");
@@ -95,6 +114,29 @@
     }
     return /^[0-9]{10}$/.test(d) ? d : null;
   }
+  // "4421234567" -> "442 123 4567" (acepta números incompletos: "4421" -> "442 1").
+  function formatearTelefono(d) {
+    return d.slice(0, 3) + (d.length > 3 ? " " + d.slice(3, 6) : "") + (d.length > 6 ? " " + d.slice(6, 10) : "");
+  }
+  // Reformatea lo escrito sin mover el cursor de lugar: el cursor queda después del mismo
+  // número de dígitos que tenía antes. Si borran un espacio, se borra el dígito de al lado.
+  // Si pegan "+52 442 123 4567" o "5214421234567", se queda con los 10 dígitos del celular.
+  function ajustarTelefono(valor, cursor, tipo, anteriores) {
+    var d = String(valor || "").replace(/\D/g, "");
+    var antes = String(valor || "").slice(0, cursor).replace(/\D/g, "").length;
+    if (d === anteriores && tipo === "deleteContentBackward" && antes > 0) {
+      d = d.slice(0, antes - 1) + d.slice(antes); antes--;
+    } else if (d === anteriores && tipo === "deleteContentForward" && antes < d.length) {
+      d = d.slice(0, antes) + d.slice(antes + 1);
+    }
+    var normal = d.length > 10 ? normalizarTelefono(d) : null;
+    if (normal) { d = normal; antes = Math.max(0, antes - (String(valor).replace(/\D/g, "").length - 10)); }
+    d = d.slice(0, 10); antes = Math.min(antes, d.length);
+    var texto = formatearTelefono(d), pos = 0, vistos = 0;
+    while (pos < texto.length && vistos < antes) { if (/\d/.test(texto[pos])) vistos++; pos++; }
+    return { valor: texto, cursor: pos, digitos: d };
+  }
+  // </telefono>
   function limpiar(t) { return String(t || "").trim().replace(/^#+/, ""); }
   function api(ruta, opciones) {
     return fetch(base + "api/pedido/" + encodeURIComponent(numero) + ruta + "?k=" + encodeURIComponent(clave), opciones)
@@ -154,9 +196,21 @@
       .then(function () { $("btnPush").disabled = false; $("btnQr").disabled = false; });
   }
 
+  var ERROR_TEL = "Escribe tu número de celular de 10 dígitos.";
+  var telAnteriores = "";
+  $("tel").addEventListener("input", function (e) {
+    var el = $("tel");
+    var r = ajustarTelefono(el.value, el.selectionStart == null ? el.value.length : el.selectionStart,
+                            e.inputType, telAnteriores);
+    telAnteriores = r.digitos;
+    if (el.value !== r.valor) el.value = r.valor;
+    if (document.activeElement === el) el.setSelectionRange(r.cursor, r.cursor);
+    $("telCaja").classList.remove("mal");
+  });
+
   $("btnPush").addEventListener("click", function () {
-    var tel = normalizarTelefono($("tel").value);
-    if (!tel) { mostrarError("errCobro", "Escribe tu celular a 10 dígitos."); return; }
+    var tel = normalizarTelefono($("tel").value);  // se envían 10 dígitos, sin espacios
+    if (!tel) { $("telCaja").classList.add("mal"); mostrarError("errCobro", ERROR_TEL); $("tel").focus(); return; }
     cobrar("/push", { telefono: tel });
   });
   $("btnQr").addEventListener("click", function () { cobrar("/qr"); });
