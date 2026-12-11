@@ -72,16 +72,8 @@ Cada pedido admite como máximo 5 cobros y solo uno activo a la vez.
 
 ## 3. Capturas
 
-| | |
-|---|---|
-| ![Checkout con "Pagar con CoDi"](docs/img/01-checkout-pagar-con-codi.png) | ![Notificación del banco](docs/img/02-notificacion-banco.png) |
-| Checkout: el cliente elige "Pagar con CoDi" | Solicitud de cobro en la app bancaria |
-| ![Página de pago esperando](docs/img/03-pagina-esperando-pago.png) | ![Pago recibido](docs/img/04-pagina-pago-recibido.png) |
-| Página de pago: "Revisa tu celular" | La página cambia sola a "Pago recibido" |
-| ![Pago con QR](docs/img/05-pagina-qr.png) | ![Pedido pagado en Shopify](docs/img/06-shopify-pedido-pagado.png) |
-| Respaldo: QR desde la computadora | Admin de Shopify: pedido marcado como pagado |
-| ![Correo de confirmación](docs/img/07-correo-boton-pagar.png) | ![Nueva solicitud tras vencer](docs/img/08-pagina-vencido-reintento.png) |
-| Botón "Pagar ahora con CoDi" en el correo | Cobro vencido: nueva solicitud, otro número o QR |
+Las capturas del flujo (checkout, notificación del banco, página de pago, QR, pedido pagado en Shopify y correo)
+todavía no están en el repositorio. La lista de las que faltan está en [`docs/img/LEEME.md`](docs/img/LEEME.md).
 
 ## 4. Arquitectura
 
