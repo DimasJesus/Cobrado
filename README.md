@@ -18,17 +18,20 @@
 ## Contenido
 
 1. [Qué es y qué problema resuelve](#1-qué-es-y-qué-problema-resuelve)
-2. [Cómo funciona](#2-cómo-funciona)
-3. [Capturas](#3-capturas)
-4. [Arquitectura](#4-arquitectura)
-5. [Uso de la API de Pey](#5-uso-de-la-api-de-pey)
-6. [Seguridad](#6-seguridad)
-7. [Instalación](#7-instalación)
-8. [Pruebas](#8-pruebas)
-9. [Limitaciones](#9-limitaciones)
-10. [Roadmap](#10-roadmap)
-11. [Componentes de terceros](#11-componentes-de-terceros)
-12. [Licencia](#12-licencia)
+2. [Requisitos del bounty](#2-requisitos-del-bounty)
+3. [Cómo funciona](#3-cómo-funciona)
+4. [Capturas](#4-capturas)
+5. [Arquitectura](#5-arquitectura)
+6. [Uso de la API de Pey](#6-uso-de-la-api-de-pey)
+7. [Seguridad](#7-seguridad)
+8. [Instalación](#8-instalación)
+9. [Qué se configura fuera de AWS y por qué](#9-qué-se-configura-fuera-de-aws-y-por-qué)
+10. [Entregable separable](#10-entregable-separable)
+11. [Pruebas](#11-pruebas)
+12. [Limitaciones](#12-limitaciones)
+13. [Roadmap](#13-roadmap)
+14. [Componentes de terceros](#14-componentes-de-terceros)
+15. [Licencia](#15-licencia)
 
 ---
 
@@ -46,7 +49,15 @@ Las PyMEs mexicanas que venden en Shopify tienen hoy dos opciones para cobrar, y
 - El pago se confirma con el **aviso firmado de Pey**, no con una captura.
 - El pedido se **marca como pagado en Shopify automáticamente**.
 
-## 2. Cómo funciona
+## 2. Requisitos del bounty
+
+| Requisito | Cómo se cumple | Archivo |
+|---|---|---|
+| **AWS CDK** | Toda la infraestructura está definida en CDK (Python): un solo stack, `CobraYaStack` | [`app.py`](app.py), [`cobraya/cobraya_stack.py`](cobraya/cobraya_stack.py) |
+| **Lambda + API Gateway en Python** | 5 Lambdas en Python 3.13 detrás de un `RestApi` de API Gateway (`/pagar`, `/api/...`, `/webhook/shopify`, `/webhook/pey`) | [`cobraya/cobraya_stack.py`](cobraya/cobraya_stack.py) (infraestructura), [`lambda/`](lambda/) (código: `shopify_webhook.py`, `cobro_auto.py`, `pagina.py`, `pey_webhook.py`, `mantenimiento.py`) |
+| **DynamoDB** | Una tabla (`CobraYaTabla`, pago por uso, `RETAIN`) con pedidos, cobros e idempotencia de pagos; índice `PorEstado` | [`cobraya/cobraya_stack.py`](cobraya/cobraya_stack.py) (tabla), [`lambda/pedidos.py`](lambda/pedidos.py) (acceso) |
+
+## 3. Cómo funciona
 
 ### Para el cliente (3 pasos)
 
@@ -70,12 +81,12 @@ El correo de confirmación trae un botón **"Pagar ahora con CoDi"** que abre la
 
 Cada pedido admite como máximo 5 cobros y solo uno activo a la vez.
 
-## 3. Capturas
+## 4. Capturas
 
 Las capturas del flujo (checkout, notificación del banco, página de pago, QR, pedido pagado en Shopify y correo)
 todavía no están en el repositorio. La lista de las que faltan está en [`docs/img/LEEME.md`](docs/img/LEEME.md).
 
-## 4. Arquitectura
+## 5. Arquitectura
 
 Todo corre en AWS (us-east-2), definido con **AWS CDK en Python**: API Gateway + 5 Lambdas (Python 3.13) +
 DynamoDB + una regla de EventBridge.
@@ -141,7 +152,7 @@ Estados de un pedido: `pendiente` → `cobro_enviado` → (`vencido` → nueva s
 | `lambda/pey_client.py` | Todo lo de Pey en un solo archivo |
 | `lambda/shopify_client.py` | Todo lo de Shopify (HMAC, token por *client credentials*, GraphQL) |
 
-## 5. Uso de la API de Pey
+## 6. Uso de la API de Pey
 
 | Endpoint / mecanismo | Uso en Cobrado |
 |---|---|
@@ -153,7 +164,7 @@ Estados de un pedido: `pendiente` → `cobro_enviado` → (`vencido` → nueva s
 | Validación de monto | El monto del cobro sale del pedido guardado (el total que mandó Shopify), nunca del navegador. Un aviso con monto distinto deja el pedido en `revisar_monto` |
 | Concepto | `"{tienda} #{pedido}"`, máximo 19 caracteres para que el banco lo muestre completo; se recorta el nombre, nunca el número |
 
-## 6. Seguridad
+## 7. Seguridad
 
 - **Webhooks firmados:** Shopify (HMAC-SHA256 con el client secret de la app, sobre el cuerpo crudo) y Pey
   (Standard Webhooks). Firma inválida → 401, sin efectos.
@@ -173,7 +184,7 @@ Estados de un pedido: `pendiente` → `cobro_enviado` → (`vencido` → nueva s
   no genera otro cobro.
 - **Datos conservados:** la tabla tiene `RemovalPolicy.RETAIN`, así que borrar el stack no borra pedidos ni pagos.
 
-## 7. Instalación
+## 8. Instalación
 
 ### Requisitos
 
@@ -239,7 +250,29 @@ Estados de un pedido: `pendiente` → `cobro_enviado` → (`vencido` → nueva s
 8. **Prueba de punta a punta:** un producto de $0.01 MXN con envío gratis, compra con "Pagar con CoDi" y tu celular
    registrado en CoDi, acepta el cobro y verifica que el pedido pase a *Pagado*.
 
-## 8. Pruebas
+## 9. Qué se configura fuera de AWS y por qué
+
+CDK crea todo lo de AWS, pero algunas piezas viven en Shopify o en Pey y no se pueden crear desde un stack:
+
+| Qué | Dónde | Por qué no está en CDK |
+|---|---|---|
+| **App de Shopify** (scopes `read_orders`, `write_orders`) | Dev Dashboard de Shopify | Las apps se crean y se instalan en la cuenta de Shopify; de ahí salen el client ID y el client secret |
+| **Método de pago manual "Pagar con CoDi"** y teléfono obligatorio | Admin de la tienda → *Pagos* y *Finalizar compra* | Shopify no permite crear métodos de pago manuales por API |
+| **Plantilla del correo de confirmación** ([`docs/correo-confirmacion.liquid`](docs/correo-confirmacion.liquid)) | Admin de la tienda → *Notificaciones* | Las plantillas de notificación solo se editan en el admin |
+| **Webhook `orders/create` de Shopify** | Se registra con [`scripts/registrar_webhook.py`](scripts/registrar_webhook.py) | Necesita la URL que produce `cdk deploy`, y debe crearse con la app para que se firme con su client secret (los del admin se firman con otra llave) |
+| **Webhook de pago de Pey** | Portal de Pey | Pey solo lo configura en su portal; también necesita la URL de `cdk deploy` |
+| **Parámetros SSM** (`/cobraya/...`) | AWS SSM Parameter Store, a mano | Son secretos: si estuvieran en CDK quedarían en el código y en la plantilla de CloudFormation. El stack solo los lee por nombre |
+
+## 10. Entregable separable
+
+Cobrado se puede evaluar sin mezclarse con ningún otro proyecto (regla 15.4):
+
+- **Repositorio propio:** todo el código está en este repo.
+- **Stack propio:** `CobraYaStack`, que se despliega y se borra solo.
+- **Tabla propia:** `CobraYaTabla`, que solo usa este stack.
+- **API key de Pey propia:** una API key dedicada a Cobrado, con su propio webhook y su propio secreto en SSM.
+
+## 11. Pruebas
 
 **255 pruebas** (pytest) que cubren el flujo completo: webhooks y firmas, cobro automático, página y su API,
 límites, vencimientos, idempotencia de pagos, reintentos a Shopify, concepto del cobro y la infraestructura CDK
@@ -254,7 +287,7 @@ pytest -q
 
 GitHub Actions las corre en cada push y pull request a `main` ([`.github/workflows/pruebas.yml`](.github/workflows/pruebas.yml)).
 
-## 9. Limitaciones
+## 12. Limitaciones
 
 - **El pagador necesita CoDi activado** en la app de su banco.
 - **El banco muestra como beneficiario al titular de la cuenta de Pey**, no a la tienda. Por eso la página muestra
@@ -266,7 +299,7 @@ GitHub Actions las corre en cada push y pull request a `main` ([`.github/workflo
   hasta que vence.
 - **Sin reembolsos automáticos:** los pagos duplicados o con monto distinto se registran para revisión manual.
 
-## 10. Roadmap
+## 13. Roadmap
 
 - **Botón "Pagar con CoDi" en la página de Gracias** con una extensión de Shopify (Checkout UI,
   `purchase.thank-you.block.render`). Diseño: la extensión envía el **session token** de Shopify (JWT firmado con el
@@ -276,7 +309,7 @@ GitHub Actions las corre en cada push y pull request a `main` ([`.github/workflo
 - **Reembolsos** desde Cobrado para pagos duplicados o cancelaciones.
 - **Panel para el comerciante:** cobros, estados, pagos por revisar y conciliación.
 
-## 11. Componentes de terceros
+## 14. Componentes de terceros
 
 | Componente | Uso | Licencia |
 |---|---|---|
@@ -293,6 +326,6 @@ Qué existía antes del hackatón, qué se reutilizó y qué es de terceros: [`d
 Las Lambdas usan solo la biblioteca estándar de Python más boto3. Servicios externos: API de Pey, API de Shopify y
 Google Fonts (la página no envía *referrer*).
 
-## 12. Licencia
+## 15. Licencia
 
 © 2026 Jesús Dimas. Todos los derechos reservados.

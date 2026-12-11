@@ -17,7 +17,7 @@ Es trabajo propio. No se reutilizó ningún otro código.
 
 ## 3. Componentes de terceros
 
-Son los mismos de la sección [Componentes de terceros](../README.md#11-componentes-de-terceros) del README:
+Son los mismos de la sección [Componentes de terceros](../README.md#14-componentes-de-terceros) del README:
 
 | Componente | Uso | Licencia |
 |---|---|---|
