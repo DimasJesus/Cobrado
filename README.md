@@ -288,6 +288,8 @@ GitHub Actions las corre en cada push y pull request a `main` ([`.github/workflo
 | [Figtree](https://github.com/erikdkennedy/figtree) (vía Google Fonts) | Tipografía de la página de pago | SIL Open Font License 1.1 |
 | GitHub Actions (`actions/checkout`, `actions/setup-python`, `actions/setup-node`) | Integración continua | MIT |
 
+Qué existía antes del hackatón, qué se reutilizó y qué es de terceros: [`docs/declaracion-codigo.md`](docs/declaracion-codigo.md).
+
 Las Lambdas usan solo la biblioteca estándar de Python más boto3. Servicios externos: API de Pey, API de Shopify y
 Google Fonts (la página no envía *referrer*).
 
