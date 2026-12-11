@@ -1,6 +1,6 @@
 # Imágenes del README
 
-`logo.png` ya está. Faltan estas 8 capturas. Guárdalas en esta carpeta (`docs/img/`) con **exactamente** estos
+`logo.png` (tema claro) y `logo-oscuro.png` (tema oscuro, texto blanco) ya están. Faltan estas 8 capturas. Guárdalas en esta carpeta (`docs/img/`) con **exactamente** estos
 nombres, en PNG:
 
 | # | Archivo | Qué debe verse |

@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/img/logo.png" alt="Cobrado" width="120">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-oscuro.png">
+    <img src="docs/img/logo.png" alt="Cobrado" width="120">
+  </picture>
 </p>
 
 <h1 align="center">Cobrado</h1>
