@@ -384,6 +384,9 @@ def vista_publica(p: dict, ahora: int, max_cobros: int) -> dict:
         v["segundos_restantes"] = int(p["cobro_expira"]) - ahora
         if p.get("cobro_tipo") == "qr" and p.get("qr_imagen"):
             v["qr_imagen"] = p["qr_imagen"]
+    if publico == "pagado":
+        # True solo cuando Shopify ya lo marcó como pagado; si no, la página dice que la tienda lo confirmará.
+        v["en_tienda"] = estado == PAGADO
     if publico == "pendiente" and p.get("cobro_error"):
         v["mensaje"] = p["cobro_error"]
     return v

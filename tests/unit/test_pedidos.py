@@ -127,7 +127,8 @@ def test_fallos_de_shopify_llegan_a_error_shopify(aws):
         pedidos.registrar_fallo_shopify(aws, "1001", AHORA, 3)
     p = pedidos.obtener_pedido(aws, "1001")
     assert p["estado"] == pedidos.ERROR_SHOPIFY
-    assert pedidos.vista_publica(p, AHORA, 5)["estado"] == "pagado"
+    v = pedidos.vista_publica(p, AHORA, 5)
+    assert v["estado"] == "pagado" and v["en_tienda"] is False
     assert pedidos.pendientes_shopify(aws, AHORA + 10) == []
 
 

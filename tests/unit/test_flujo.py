@@ -128,12 +128,14 @@ def test_shopify_falla_y_mantenimiento_reintenta(externos):
     pey_webhook.handler(evento_pey(aviso_pn()), None)
     p = pedidos.obtener_pedido(externos["tabla"], "1001")
     assert p["estado"] == "pagado_pendiente_shopify" and p["intentos_shopify"] == 1
-    # El cliente ya ve "pagado"
-    assert json.loads(api("GET", "/api/pedido/{numero}", "1001")["body"])["estado"] == "pagado"
+    # El cliente ya ve "pagado", pero aún no confirmado en la tienda
+    v = json.loads(api("GET", "/api/pedido/{numero}", "1001")["body"])
+    assert v["estado"] == "pagado" and v["en_tienda"] is False
 
     externos["estado"]["shopify_ok"] = True
     assert mantenimiento.handler({}, None)["shopify_ok"] == 1
     assert pedidos.obtener_pedido(externos["tabla"], "1001")["estado"] == "pagado"
+    assert json.loads(api("GET", "/api/pedido/{numero}", "1001")["body"])["en_tienda"] is True
 
 
 def test_flujo_qr_y_pago_por_codi_qr_id(externos):
@@ -480,7 +482,8 @@ TEXTOS_PANTALLAS = [
     "Prefiero que me llegue al celular",
     # 4. Pagado
     "<h1>¡Pago recibido!</h1>",
-    "Tienda Prueba ya tiene tu pago. Te avisarán cuando tu pedido vaya en camino.",
+    'id="pagadoTienda">Tu pedido ya aparece como pagado en la tienda.</p>',
+    'id="pagadoPendiente" hidden>Recibimos tu pago; la tienda lo confirmará en unos minutos.</p>',
     "<dt>Pedido</dt>", "<dt>Pagaste</dt>",
     "Ya puedes cerrar esta página.",
     # 5. Vencido

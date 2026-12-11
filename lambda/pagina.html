@@ -212,7 +212,8 @@
   <section id="pagado" hidden>
     <div class="icono verde" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <h1>¡Pago recibido!</h1>
-    <p class="lead">{{COMERCIO}} ya tiene tu pago. Te avisarán cuando tu pedido vaya en camino.</p>
+    <p class="lead" id="pagadoTienda">Tu pedido ya aparece como pagado en la tienda.</p>
+    <p class="lead" id="pagadoPendiente" hidden>Recibimos tu pago; la tienda lo confirmará en unos minutos.</p>
     <div class="caja verde">
       <dl class="filas">
         <div><dt>Pedido</dt><dd class="jsPedido"></dd></div>
@@ -263,6 +264,7 @@
   var numero = null, clave = params.get("k") || "", timer = null, cuenta = null, restante = 0, total = 0;
   var VISTAS = ["vCargando", "buscar", "vEsperando", "cobrar", "vQr", "pagado", "vVencido", "revisando"];
   var ultimo = null;       // último estado que dio el servidor
+  var pendienteDesde = 0; // cuándo se vio por primera vez "pagado" sin confirmar en la tienda
   var pedirNumero = false; // el cliente eligió "otro número" (solo cambia la vista)
   var telSesion = null;    // celular escrito en ESTA página (solo en memoria; nunca se guarda)
 
@@ -353,7 +355,12 @@
       e.hidden = !ver;
     });
 
-    if (v.estado === "pagado") { pedirNumero = false; mostrar("pagado"); }
+    if (v.estado === "pagado") {
+      pedirNumero = false; mostrar("pagado");
+      $("pagadoTienda").hidden = !v.en_tienda;
+      $("pagadoPendiente").hidden = !!v.en_tienda;
+      if (!v.en_tienda && !pendienteDesde) pendienteDesde = Date.now();
+    }
     else if (v.estado === "revisando") { mostrar("revisando"); }
     else if (pedirNumero || v.estado === "pendiente") { mostrar("cobrar"); }
     else if (v.estado === "esperando") { mostrar(v.cobro_tipo === "qr" && v.qr_imagen ? "vQr" : "vEsperando"); }
@@ -370,7 +377,9 @@
       pintarEspera();
       if (!cuenta) cuenta = setInterval(function () { restante--; pintarEspera(); }, 1000);
     } else if (cuenta) { clearInterval(cuenta); cuenta = null; }
-    var seguir = v.estado === "esperando";
+    // Pagado pero aún sin marcar en Shopify: seguir consultando (máximo 10 min) para cambiar solo al texto final.
+    var seguir = v.estado === "esperando" ||
+      (v.estado === "pagado" && !v.en_tienda && Date.now() - pendienteDesde < 600000);
     if (seguir && !timer) timer = setInterval(consultar, 3000);
     if (!seguir && timer) { clearInterval(timer); timer = null; }
   }
