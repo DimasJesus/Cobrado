@@ -277,7 +277,7 @@ Cobrado se puede evaluar sin mezclarse con ningún otro proyecto (regla 15.4):
 
 ## 11. Pruebas
 
-**255 pruebas** (pytest) que cubren el flujo completo: webhooks y firmas, cobro automático, página y su API,
+**257 pruebas** (pytest) que cubren el flujo completo: webhooks y firmas, cobro automático, página y su API,
 límites, vencimientos, idempotencia de pagos, reintentos a Shopify, concepto del cobro y la infraestructura CDK
 (recursos, rutas, permisos, `RETAIN` de la tabla).
 
